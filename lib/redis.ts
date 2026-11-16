@@ -109,6 +109,18 @@ export async function upsertDeal(deal: Deal): Promise<void> {
   }
 }
 
+/**
+ * Upsert many deals with one HSET per 25 (a multi-field HSET is a single Redis command), so a
+ * scan that refreshes hundreds of deals costs a handful of commands instead of hundreds.
+ */
+export async function upsertDeals(deals: Deal[]): Promise<void> {
+  for (let i = 0; i < deals.length; i += 25) {
+    const fields: Record<string, string> = {};
+    for (const d of deals.slice(i, i + 25)) fields[dealField(d.source, d.id)] = JSON.stringify(d);
+    if (Object.keys(fields).length) await redis().hset(DEALS_KEY, fields);
+  }
+}
+
 /** Remove deals by id (e.g. the watch was marked sold). */
 export async function removeDeals(source: string, ids: string[]): Promise<void> {
   if (ids.length === 0) return;

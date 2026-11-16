@@ -1,6 +1,6 @@
 import { scanWatchRecon, scanEbay, ebayDetailsCached, ebayDetailProblem, type ScanOptions } from "./watchrecon";
 import { fetchEbayListings, ebayItemAvailable } from "./ebay";
-import { upsertDeal, removeDeals, getDeals, soldMarked } from "./redis";
+import { upsertDeal, upsertDeals, removeDeals, getDeals, soldMarked } from "./redis";
 import { checkRedditPosts, redditApiConfigured } from "./redditApi";
 import { soldPosts } from "./postItems";
 import { aiReviewConfigured, reviewDeals } from "./aiReview";
@@ -20,6 +20,8 @@ export function maxPurchasePriceFromEnv(): number {
 }
 
 const EBAY_RECHECK_MS = 6 * 3600 * 1000;
+/** An unchanged deal is only re-written this often (confirms it is still live without a write per scan). */
+const STORE_REFRESH_MS = 6 * 3600 * 1000;
 
 /** When each stage must stop, in ms from the start of the run, plus which WatchRecon pages to read. */
 export interface ScanBudget {
@@ -112,10 +114,27 @@ async function store(deals: Deal[]): Promise<number> {
   // Keep an existing AI review when the scanner refreshes a deal at the same price.
   const existing = new Map((await getDeals().catch(() => [] as Deal[])).map((d) => [`${d.source}:${d.id}`, d]));
   const sold = await soldMarked(deals).catch(() => new Set<string>());
+  const writes: Deal[] = [];
   let n = 0;
+  const now = Date.now();
   for (const fresh of deals) {
     if (sold.has(`${fresh.source}:${fresh.id}`)) continue; // you marked it sold
     const prev = existing.get(`${fresh.source}:${fresh.id}`);
+    // Unchanged and confirmed recently: skip the write. Deals are pruned after a week unseen,
+    // so re-confirming every few hours is plenty, and this saves most of a scan's Redis commands.
+    if (
+      prev &&
+      prev.price === fresh.price &&
+      prev.kind === fresh.kind &&
+      prev.median === fresh.median &&
+      prev.maxOffer === fresh.maxOffer &&
+      prev.url === fresh.url &&
+      prev.lastConfirmedActiveAt &&
+      now - prev.lastConfirmedActiveAt < STORE_REFRESH_MS
+    ) {
+      n++;
+      continue;
+    }
     const d: Deal = {
       ...fresh,
       // First time the site found this watch stays fixed, so "new since your last visit" means new.
@@ -126,12 +145,13 @@ async function store(deals: Deal[]): Promise<number> {
       archiveCheckedAt: prev?.url === fresh.url ? prev?.archiveCheckedAt : undefined,
       trades: prev?.seller === fresh.seller ? prev?.trades : undefined,
     };
-    try {
-      await upsertDeal(d);
-      n++;
-    } catch (e) {
-      console.error("[scan] upsert failed for", d.id, (e as Error).message);
-    }
+    writes.push(d);
+  }
+  try {
+    await upsertDeals(writes);
+    n += writes.length;
+  } catch (e) {
+    console.error("[scan] upsert failed:", (e as Error).message);
   }
   return n;
 }
@@ -145,6 +165,7 @@ async function dropEndedEbay(deals: Deal[], deadline: number): Promise<number> {
     .filter((d) => d.source === "ebay" && (!d.detailsChecked || Date.now() - (d.lastConfirmedActiveAt || 0) > EBAY_RECHECK_MS))
     .sort((a, b) => (a.lastConfirmedActiveAt || 0) - (b.lastConfirmedActiveAt || 0));
   const gone: string[] = [];
+  const confirmed: Deal[] = [];
   for (const d of due) {
     if (Date.now() > deadline) break;
     const live = await ebayItemAvailable(d.id);
@@ -152,14 +173,15 @@ async function dropEndedEbay(deals: Deal[], deadline: number): Promise<number> {
     else if (live === true) {
       const det = d.detailsChecked ? null : await ebayDetailsCached(d.id);
       if (det && ebayDetailProblem(det)) gone.push(d.id);
-      else await upsertDeal({ ...d, lastConfirmedActiveAt: Date.now(), detailsChecked: d.detailsChecked || Boolean(det) }); // keeps d.ai
+      else confirmed.push({ ...d, lastConfirmedActiveAt: Date.now(), detailsChecked: d.detailsChecked || Boolean(det) }); // keeps d.ai
     }
   }
+  if (confirmed.length) await upsertDeals(confirmed).catch(() => {});
   if (gone.length) await removeDeals("ebay", gone);
   return gone.length;
 }
 
-const ARCHIVE_RECHECK_MS = 90 * 60 * 1000;
+const ARCHIVE_RECHECK_MS = 3 * 3600 * 1000;
 const ARCHIVE_CHECKS_PER_RUN = 60;
 
 /**
@@ -181,10 +203,12 @@ async function dropSoldReddit(deals: Deal[], deadline: number): Promise<number> 
   const gone = sold.flatMap((p) => byPost.get(p) ?? []).map((d) => d.id);
   if (gone.length) await removeDeals("reddit", gone);
   const now = Date.now();
+  const stamped: Deal[] = [];
   for (const p of checked) {
     if (sold.includes(p)) continue;
-    for (const d of byPost.get(p) ?? []) await upsertDeal({ ...d, archiveCheckedAt: now }).catch(() => {});
+    for (const d of byPost.get(p) ?? []) stamped.push({ ...d, archiveCheckedAt: now });
   }
+  if (stamped.length) await upsertDeals(stamped).catch(() => {});
   return gone.length;
 }
 

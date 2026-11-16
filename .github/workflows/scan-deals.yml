@@ -1,8 +1,8 @@
 # Runs the deal scan here (Vercel's free plan only allows a daily cron, and its 60s limit
 # only fits part of a sweep). GitHub runs frequent schedules hours late, so each run loops
-# for ~5.5h scanning every 15 minutes, then starts its own replacement; the schedule below
+# for ~5.5h scanning every 30 minutes, then starts its own replacement; the schedule below
 # is only a watchdog that restarts the loop if it ever stops. Each cycle reads the newest
-# r/WE + r/watch_swap posts; every 3h it sweeps the whole 14-day window; eBay at most hourly;
+# r/WE + r/watch_swap posts; every 6h it sweeps the whole 14-day window; eBay at most every 2h;
 # then it asks the site to AI-review whatever is new. Needs repo secrets
 # UPSTASH_REDIS_REST_URL / _TOKEN (eBay, Reddit, CRON_SECRET and APP_URL optional).
 # Run workflow with "full" ticked to force a full sweep now.
@@ -52,11 +52,11 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
         if: steps.gate.outputs.ok
-      - name: Scan every 15 minutes for ~5.5h
+      - name: Scan every 30 minutes for ~5.5h
         if: steps.gate.outputs.ok
         env:
           LOOP_MINUTES: "320"
-          CYCLE_MINUTES: "15"
+          CYCLE_MINUTES: "30"
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
           MIN_NET_PROFIT: ${{ secrets.MIN_NET_PROFIT }}

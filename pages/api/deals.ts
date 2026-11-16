@@ -10,6 +10,9 @@ import type { Deal } from "@/lib/types";
  * Protected by middleware (requires the PIN cookie).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  // The browser may reuse this for a minute (private: never shared, since the PIN cookie gates it),
+  // so reloads and tab switches do not each hit Redis.
+  res.setHeader("Cache-Control", "private, max-age=60");
   try {
     const all: Deal[] = await getDeals();
     const total = all.length;

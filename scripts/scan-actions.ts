@@ -1,11 +1,11 @@
 // GitHub Actions scan: the site's own runScan, without the 60s serverless cap.
 // GitHub runs frequent schedules hours late, so one job loops for LOOP_MINUTES (the workflow
-// then starts its own replacement), scanning every CYCLE_MINUTES:
+// then starts its own replacement), scanning every CYCLE_MINUTES (30; Upstash free plan = 500K commands/month):
 //  - each cycle: the newest WatchRecon pages, so fresh underpriced posts land within minutes;
-//  - every 3h, or SCAN_MODE=full on the first cycle: the whole 14-day window (stale / lowball);
-//  - eBay at most hourly (Browse API allows 5,000 calls a day);
+//  - every 6h, or SCAN_MODE=full on the first cycle: the whole 14-day window (stale / lowball);
+//  - eBay at most every 2h (Browse API allows 5,000 calls a day);
 //  - then asks the site to AI-review new deals (APP_URL + CRON_SECRET);
-//  - hourly, checks Kurono Tokyo / Studio Underd0g for new drops (lib/drops.ts);
+//  - every 3h, checks Kurono Tokyo / Studio Underd0g for new drops (lib/drops.ts);
 //  - each cycle, retail deals from Slickdeals / DealNews / Best Buy (lib/retail.ts).
 // Run: npx tsx scripts/scan-actions.ts   (needs UPSTASH_REDIS_REST_URL / _TOKEN; LOOP_MINUTES=0 = one cycle)
 import { Redis } from "@upstash/redis";
@@ -14,10 +14,10 @@ import { checkDrops } from "../lib/drops";
 import { checkRetail } from "../lib/retail";
 
 const MIN = 60_000;
-const FULL_EVERY_MS = 180 * MIN;
-const EBAY_EVERY_MS = 60 * MIN;
-const DROPS_EVERY_MS = 60 * MIN;
-const CYCLE_MS = (Number(process.env.CYCLE_MINUTES) || 15) * MIN;
+const FULL_EVERY_MS = 360 * MIN;
+const EBAY_EVERY_MS = 120 * MIN;
+const DROPS_EVERY_MS = 180 * MIN;
+const CYCLE_MS = (Number(process.env.CYCLE_MINUTES) || 30) * MIN;
 const LOOP_MS = (Number(process.env.LOOP_MINUTES) || 0) * MIN;
 
 const redis = Redis.fromEnv();
