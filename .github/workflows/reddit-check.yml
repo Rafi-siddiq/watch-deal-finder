@@ -1,4 +1,4 @@
-# Every 30 min: checks the site's Reddit deals (Reddit blocks Vercel, not GitHub) and
+# Every 3 hours: checks the site's Reddit deals (Reddit blocks Vercel, not GitHub) and
 # removes sold/deleted ones, recording seller trade counts. One request at a time at
 # Reddit's pace (about one per minute), flips first. Needs repo secret CRON_SECRET
 # (same value as on Vercel); without it the job skips quietly.
@@ -6,7 +6,7 @@ name: reddit-check
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "7 */3 * * *"
   workflow_dispatch:
 
 concurrency:
