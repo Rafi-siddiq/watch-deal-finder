@@ -2,7 +2,7 @@
 // GitHub runs frequent schedules hours late, so one job loops for LOOP_MINUTES (the workflow
 // then starts its own replacement), scanning every CYCLE_MINUTES (120; Upstash free plan = 500K commands/month, so scan sparingly):
 //  - each cycle: the newest WatchRecon pages (fresh posts land within a couple of hours);
-//  - every 24h, or SCAN_MODE=full on the first cycle: the whole 14-day window (stale / lowball);
+//  - every 48h, or SCAN_MODE=full on the first cycle: the whole 14-day window (stale / lowball);
 //  - eBay at most every 2h (Browse API allows 5,000 calls a day);
 //  - then asks the site to AI-review new deals (APP_URL + CRON_SECRET);
 //  - every 6h, checks Kurono Tokyo / Studio Underd0g for new drops (lib/drops.ts);
@@ -14,7 +14,7 @@ import { checkDrops } from "../lib/drops";
 import { checkRetail } from "../lib/retail";
 
 const MIN = 60_000;
-const FULL_EVERY_MS = 1440 * MIN;
+const FULL_EVERY_MS = 2880 * MIN;
 const EBAY_EVERY_MS = 120 * MIN;
 const DROPS_EVERY_MS = 360 * MIN;
 const CYCLE_MS = (Number(process.env.CYCLE_MINUTES) || 120) * MIN;

@@ -2,7 +2,7 @@
 # only fits part of a sweep). GitHub runs frequent schedules hours late, so each run loops
 # for ~5.5h scanning every 2 hours, then starts its own replacement; the schedule below
 # is only a watchdog that restarts the loop if it ever stops. Each cycle reads the newest
-# r/WE + r/watch_swap posts; every 24h it sweeps the whole 14-day window; eBay at most every 2h;
+# r/WE + r/watch_swap posts; every 48h it sweeps the whole 14-day window; eBay at most every 2h;
 # then it asks the site to AI-review whatever is new. Needs repo secrets
 # UPSTASH_REDIS_REST_URL / _TOKEN (eBay, Reddit, CRON_SECRET and APP_URL optional).
 # Run workflow with "full" ticked to force a full sweep now.
