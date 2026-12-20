@@ -14,7 +14,7 @@ import { checkDrops } from "../lib/drops";
 import { checkRetail } from "../lib/retail";
 
 const MIN = 60_000;
-const FULL_EVERY_MS = 2880 * MIN;
+const FULL_EVERY_MS = 1440 * MIN;
 const EBAY_EVERY_MS = 120 * MIN;
 const DROPS_EVERY_MS = 360 * MIN;
 const CYCLE_MS = (Number(process.env.CYCLE_MINUTES) || 120) * MIN;

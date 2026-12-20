@@ -23,7 +23,7 @@ const MAX_PAGES = 60;
 const NEWEST_PAGES = 6;
 const OLDER_PAGES_PER_RUN = 12;
 /** Pages read per subreddit by a quick "newest" sweep (~10h of r/WE): catches fresh posts within minutes. */
-const QUICK_PAGES = 2;
+const QUICK_PAGES = 4;
 
 /** Reddit resale: ~3.5% PayPal G&S fee + ~$30 insured shipping. */
 const SALE_KEEP = 0.965;
@@ -165,9 +165,19 @@ const PAGE_SIZE = 50;
 async function getPage(params: Record<string, string | number>, sources: string[] = []): Promise<{ items: WrListing[]; full: boolean }> {
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
   for (const s of sources) qs.append("source[]", s);
-  const res = await fetch(BASE + "?" + qs, { headers: { "User-Agent": UA } });
-  if (!res.ok) throw new Error(`WatchRecon HTTP ${res.status}`);
-  const html = await res.text();
+  // Retry transient failures (the 2026-12 full sweep died on one "fetch failed").
+  let html = "";
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(BASE + "?" + qs, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`WatchRecon HTTP ${res.status}`);
+      html = await res.text();
+      break;
+    } catch (e) {
+      if (attempt >= 4) throw e;
+      await sleep(1500 * attempt);
+    }
+  }
   return { items: parse(html), full: html.split('class="galleryItemContainer med"').length - 1 >= PAGE_SIZE };
 }
 
@@ -431,7 +441,7 @@ async function historyFor(l: WrListing): Promise<SellerHistory> {
 const netAt = (resale: number, buy: number) => Math.round(SALE_KEEP * resale - SALE_COST - buy);
 
 /** Popular microbrands: get their own tab, smaller profit targets, similar-listing comps. */
-const MICRO = /\b(traska|kuoe|maen|lorier|baltic|farer|furlan marri|serica|halios|nivada|monta|kurono|underd0g|underdog|\bbrew\b|nodus|christopher ward|formex|beaubleu|unimatic|vaer|yema|zodiac|doxa|squale|oak (?:&|and) oscar|autodromo|mk ?ii|raven|anordain|echo.?neutra|straton|boldr|dan henry|marloe|aera|axios|wolbrook|feynman|isotope|ming|sternglas|delma)\b/i;
+const MICRO = /\b(traska|kuoe|maen|lorier|baltic|farer|furlan marri|serica|halios|nivada|monta|kurono|underd0g|underdog|\bbrew\b|nodus|christopher ward|formex|beaubleu|unimatic|vaer|yema|zodiac|doxa|squale|oak (?:&|and) oscar|autodromo|mk ?ii|raven|anordain|echo.?neutra|straton|boldr|dan henry|marloe|aera|axios|wolbrook|feynman|isotope|ming|sternglas|delma|seestern|san martin|sea-?gull|ixdao|merkur|steeldive|nautage|revelot|imperial|aerotec|henry archer|jack mason|bamford|erebus|cl[eé]mence|beaucroft|lum-?tec|vostok|pagani design|addiesdive|proxima|hruodland|tisell|elliot brown|spinnaker|boschett)\b/i;
 /** Profit target for a microbrand lowball (smaller watches, smaller margins). */
 const MICRO_TARGET_NET = 200;
 const MICRO_MAX_RATIO = 0.9;
