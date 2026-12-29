@@ -106,6 +106,7 @@ export default function DealPanel({
   hidden,
   onToggleHide,
   onMarkSold,
+  onStillUp,
   comp,
   costs,
   page,
@@ -118,6 +119,8 @@ export default function DealPanel({
   hidden: boolean;
   onToggleHide: () => void;
   onMarkSold: () => void;
+  /** You opened the post and it is still for sale. */
+  onStillUp: () => void;
   /** Saved sold prices for this reference, if any. */
   comp?: SavedComp;
   costs: ResaleCosts;
@@ -133,6 +136,8 @@ export default function DealPanel({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
+  /** Set once the Reddit post is opened: Reddit lets no app check posts, so ask the person who just did. */
+  const [asking, setAsking] = useState(false);
   useEffect(() => {
     const el = dialog.current;
     el?.showModal();
@@ -183,7 +188,7 @@ export default function DealPanel({
             <h2 id="deal-title" className="text-[20px] font-semibold leading-snug tracking-tight">{d.title}</h2>
             <p className="mt-1.5 text-[14px] text-muted">
               {source}, {whenLabel(d)}
-              {recentlyVerified(d) && <span className="text-success">, still up</span>}
+              {recentlyVerified(d) && <span className="text-success">, still for sale</span>}
               {ageLine(d) && `, ${ageLine(d)}`}
               {!d.withinBudget && <span className="text-warning">, over budget</span>}
             </p>
@@ -253,8 +258,17 @@ export default function DealPanel({
           </div>
         </div>
 
+        {asking && (
+          <div role="group" aria-label="Is it still for sale?" className="flex items-center justify-between gap-2 border-t border-border bg-brand-dim px-5 py-2.5 text-[14px] sm:px-6">
+            <span className="font-medium">Still for sale?</span>
+            <span className="flex gap-2">
+              <button onClick={() => { setAsking(false); onStillUp(); }} className={btn.secondary}>Yes</button>
+              <button onClick={onMarkSold} className={btn.secondary}>No, remove it</button>
+            </span>
+          </div>
+        )}
         <div className="flex gap-2 border-t border-border px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-6">
-          <LinkOut href={d.url} kind="primary" className="flex-1">{d.source === "ebay" ? "Listing" : "Post"}</LinkOut>
+          <LinkOut href={d.url} kind="primary" className="flex-1" onClick={() => d.source === "reddit" && setAsking(true)}>{d.source === "ebay" ? "Listing" : "Post"}</LinkOut>
           <button onClick={onSoldPrices} className={`${btn.secondary} flex-1`}>{comp ? "See sales" : "Sold prices"}</button>
           {d.uslUrl && <LinkOut href={d.uslUrl}>Scam list</LinkOut>}
         </div>

@@ -10,7 +10,17 @@
 - Upstash (500K commands/month on the free plan, counted per calendar month) is the limit that broke the app in
   December: the "Watch Bot" database hit the cap on 2026-12-17 at ~40K commands/day, so every Redis call fails with
   `ERR max requests limit exceeded` until the 2027-01-01 reset or a pay-as-you-go upgrade. Commits `bf75366` and
-  `542a008` cut the scan loop to every 2h (full sweep every 48h, Reddit sold-check every 3h) to stay under the cap.
+  `542a008` cut the scan loop to every 2h (full sweep every 48h) to stay under the cap.
   Check the database's Usage tab in the Upstash console before scanning more often.
 - Fix for the cause lives in paylisted branch `cut-isr-reads` (AI crawlers blocked in robots.ts, sitemap trimmed to
   the newest 300 jobs). Check whether it has merged before assuming usage is fixed.
+
+## Reddit data (checked 2026-12-29)
+
+- Reddit reportedly ended public RSS feeds in November 2026 and takes no new Data API apps (third-party reports; every
+  `.rss` address answered 404 when tested here), so nothing here can ask Reddit whether a
+  post is still up. A 404 from a `.rss` address means nothing: a checker that trusted it hid every Reddit deal until
+  2026-12-29. Don't bring it back, and don't use proxies or scrapers to get around the block.
+- New posts still come from WatchRecon. The Arctic Shift archive (sold comments, prices missing from titles) has collected
+  nothing since 2026-12-17 and answers errors; the scanner gives up after 3 failures and picks it up again if it returns.
+- Whether a post is still for sale comes from Rafi: after opening one, the deal asks "Still for sale?".

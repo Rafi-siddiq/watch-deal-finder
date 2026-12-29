@@ -142,14 +142,22 @@ export async function fetchPostInfo(postId: string, author: string, postTitle: s
   return { items: text ? itemsFromDescription(text, postTitle) : null, sold: soldByComments(comments, author) };
 }
 
+/** The archive has long outages (it went down 2026-12-17); after this many failures in a row, stop asking. */
+export const ARCHIVE_GIVE_UP = 3;
+
 /** Which of these posts the seller has since marked sold or pending in the comments. */
 export async function soldPosts(posts: { postId: string; author: string }[], deadline: number): Promise<{ sold: string[]; checked: string[] }> {
   const sold: string[] = [];
   const checked: string[] = [];
+  let failed = 0;
   for (const p of posts) {
-    if (Date.now() > deadline) break;
+    if (Date.now() > deadline || failed >= ARCHIVE_GIVE_UP) break;
     const r = await archiveComments(p.postId).then((c) => soldByComments(c, p.author)).catch(() => null);
-    if (r === null) continue;
+    if (r === null) {
+      failed++;
+      continue;
+    }
+    failed = 0;
     checked.push(p.postId);
     if (r) sold.push(p.postId);
   }

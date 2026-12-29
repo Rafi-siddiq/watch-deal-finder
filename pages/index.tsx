@@ -270,6 +270,16 @@ export default function Dashboard() {
     }
   }
 
+  async function stillUp(d: Deal) {
+    try {
+      const res = await fetch("/api/mark-sold", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: d.source, id: d.id, still: true }) });
+      const j = await res.json();
+      if (j.ok) setDeals((ds) => ds.map((x) => (x.source === d.source && x.id === d.id ? { ...x, checkedUpAt: j.checkedUpAt } : x)));
+    } catch {
+      /* it only adds a label; asking again next time is fine */
+    }
+  }
+
   function toggleHide(d: Deal) {
     const key = `${d.source}:${d.id}`;
     setHidden((prev) => {
@@ -311,7 +321,6 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [inTab, hidden, showHidden, sort]
   );
-  /** Saved sold prices for each deal, worked out once per load or save. */
   /** The saved watch being refreshed, and what the last refresh did. */
   const [refreshing, setRefreshing] = useState({ label: "", key: "" });
   const [updated, setUpdated] = useState({ key: "", text: "" });
@@ -345,6 +354,7 @@ export default function Dashboard() {
     copied.start(label);
   }
 
+  /** Saved sold prices for each deal, worked out once per load or save. */
   const compByDeal = useMemo(() => new Map(deals.map((d) => [`${d.source}:${d.id}`, findComp(d, comps)])), [deals, comps]);
   const newInTab = rows.filter(isNew).length;
   const visibleRows = showAll || q ? rows : rows.slice(0, TOP_N);
@@ -517,6 +527,7 @@ export default function Dashboard() {
                     closeDeal();
                     markSold(openDeal);
                   }}
+                  onStillUp={() => stillUp(openDeal)}
                   comp={compByDeal.get(openKey)}
                   costs={costs}
                   page={copied}

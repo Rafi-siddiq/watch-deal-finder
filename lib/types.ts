@@ -141,11 +141,11 @@ export interface Deal {
   country?: string;
   /** Claude's second look at the deal (absent until reviewed, or when AI review is off). */
   ai?: AiReview;
-  /** Last time the GitHub checker confirmed the Reddit post is still up (Unix ms). */
-  redditCheckedAt?: number;
+  /** Last time you opened the post and said it is still for sale (Unix ms). */
+  checkedUpAt?: number;
   /** Last time the archive was checked for a seller "SOLD"/"pending" comment on this post. */
   archiveCheckedAt?: number;
-  /** Seller's Reddit trade count from the sub's bot comment, when the checker found it. */
+  /** Seller's Reddit trade count from the sub's bot comment, when known. */
   trades?: number;
 }
 

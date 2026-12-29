@@ -1,4 +1,4 @@
-import { fetchPostInfo, type PostItem } from "./postItems";
+import { ARCHIVE_GIVE_UP, fetchPostInfo, type PostItem } from "./postItems";
 import { Redis } from "@upstash/redis";
 import type { Deal, RawListing } from "./types";
 import { ebayItemDetails, type EbayItemDetails } from "./ebay";
@@ -651,14 +651,19 @@ async function pricelessListings(opts: ScanOptions): Promise<WrListing[]> {
   }
   const out: WrListing[] = [];
   let fetched = 0;
+  let failed = 0;
   for (const l of raw) {
     if (Date.now() > opts.deadline) break;
     const key = `wr:items:${l.postId}`;
     let items = await redis().get<PostItem[] | "pending" | "sold">(key);
-    if (items === null && fetched < PRICELESS_PER_RUN) {
+    if (items === null && fetched < PRICELESS_PER_RUN && failed < ARCHIVE_GIVE_UP) {
       fetched++;
       const info = await fetchPostInfo(l.postId, l.user, l.title).catch(() => null);
-      if (!info) continue;
+      if (!info) {
+        failed++;
+        continue;
+      }
+      failed = 0;
       items = info.sold ? "sold" : info.items ?? "pending";
       // The archive lags a few minutes behind Reddit: retry a missing description soon.
       await redis().set(key, items, { ex: items === "pending" ? 20 * 60 : 24 * 3600 });
@@ -720,7 +725,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
   let outOfTime = false;
   // WatchRecon lists newest first, so the first post per seller+watch is the live one.
   const seenWatches = new Set<string>();
-  const done = await alreadyEvaluated("wr:eval3:", listings.map((l) => l.postId));
+  const done = await alreadyEvaluated("wr:eval4:", listings.map((l) => l.postId));
 
   for (const l of listings) {
     const wk = watchKey(l);
@@ -732,7 +737,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || excludedListing("reddit", l.title) || ACCOUNT_BLOCKLIST.test(l.user)) continue;
 
-    const evalKey = `wr:eval3:${l.postId}`;
+    const evalKey = `wr:eval4:${l.postId}`;
     if (done.has(l.postId)) continue;
     evaluated++;
     judged.push(dealId);

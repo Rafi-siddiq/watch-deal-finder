@@ -46,6 +46,7 @@ function oldResale(d: Deal): boolean {
 }
 function silentTooLong(d: Deal, now: number): boolean {
   if (d.source !== "reddit" || !d.lastPostedAt) return false;
+  if (d.checkedUpAt && now - d.checkedUpAt < 2 * DAY) return false; // you saw it still for sale
   return now - d.lastPostedAt > (sellsFast(d) ? 1.5 : 14) * DAY;
 }
 
@@ -129,15 +130,26 @@ export async function removeDeals(source: string, ids: string[]): Promise<void> 
 
 const SOLD_MARK_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-/** Sold, says the user or the Reddit checker: remove it and keep the scanner from re-adding it for 30 days. */
-export async function markSold(source: string, id: string, by: "user" | "checker" = "user"): Promise<void> {
-  await redis().set(`sold:${dealField(source, id)}`, by, { ex: SOLD_MARK_TTL_SECONDS });
+/** You said it sold: remove it and keep the scanner from re-adding it for 30 days. */
+export async function markSold(source: string, id: string): Promise<void> {
+  await redis().set(`sold:${dealField(source, id)}`, "user", { ex: SOLD_MARK_TTL_SECONDS });
   await removeDeals(source, [id]);
+}
+
+/** You looked and it is still for sale: keep it on the list and say so. */
+export async function markStillUp(source: string, id: string): Promise<number | null> {
+  const field = dealField(source, id);
+  const raw = await redis().hget<string | Deal>(DEALS_KEY, field);
+  const deal = typeof raw === "string" ? safeParse<Deal>(raw) : raw;
+  if (!deal) return null;
+  const now = Date.now();
+  await upsertDeal({ ...deal, checkedUpAt: now, lastConfirmedActiveAt: now });
+  return now;
 }
 
 /**
  * Of these deals, the ones marked sold. Reddit marks saved as a plain 1 don't count: until
- * 2026-12-29 the checker wrote those for live posts too (see redditVisible in scripts/check-reddit.mjs).
+ * 2026-12-29 a checker wrote those for live posts, after Reddit ended the feeds it read.
  */
 export async function soldMarked(deals: Deal[]): Promise<Set<string>> {
   if (deals.length === 0) return new Set();

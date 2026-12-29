@@ -30,13 +30,14 @@ export function hoursSincePosted(deal: Deal, now = Date.now()): number | undefin
  * days while unsold. A post quiet past that has often sold or been deleted.
  */
 export function maybeSold(deal: Deal, now = Date.now()): boolean {
+  if (recentlyVerified(deal, now)) return false;
   const hours = hoursSincePosted(deal, now);
   return hours !== undefined && hours >= (sellsFast(deal) ? 12 : 7 * 24);
 }
 
-/** The GitHub checker confirmed this Reddit post is still up within the last 3 hours. */
+/** You opened this post in the last day and said it is still for sale. */
 export function recentlyVerified(deal: Deal, now = Date.now()): boolean {
-  return Boolean(deal.redditCheckedAt) && now - (deal.redditCheckedAt ?? 0) < 3 * 3_600_000;
+  return Boolean(deal.checkedUpAt) && now - (deal.checkedUpAt ?? 0) < 24 * 3_600_000;
 }
 
 /** "3h ago" / "2d ago" for when the seller last posted. */

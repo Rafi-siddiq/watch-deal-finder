@@ -139,9 +139,9 @@ async function store(deals: Deal[]): Promise<number> {
       ...fresh,
       // First time the site found this watch stays fixed, so "new since your last visit" means new.
       foundAt: prev?.foundAt ?? fresh.foundAt,
-      // Keep the AI review at the same price, and what the Reddit checker learned about this post.
+      // Keep the AI review at the same price, and your "still for sale" answer for this post.
       ai: prev?.ai && prev.ai.price === fresh.price ? prev.ai : undefined,
-      redditCheckedAt: prev?.url === fresh.url ? prev?.redditCheckedAt : undefined,
+      checkedUpAt: prev?.url === fresh.url ? prev?.checkedUpAt : undefined,
       archiveCheckedAt: prev?.url === fresh.url ? prev?.archiveCheckedAt : undefined,
       trades: prev?.seller === fresh.seller ? prev?.trades : undefined,
     };
