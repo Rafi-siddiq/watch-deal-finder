@@ -79,8 +79,8 @@ export async function runScan(days: number, budget: ScanBudget = SERVERLESS): Pr
     summary.ebay = { ok: true, skipped: true, fetched: 0, evaluated: 0, stored: 0, outOfTime: false };
   } else {
     try {
-      // Outside the 60s limit there is time to read eBay's largest page (200) for each brand.
-      const { listings, failed } = await fetchEbayListings(budget.sweep ? 200 : undefined);
+      // The daily full sweep reads eBay's largest page (200) for each brand; the scans in between read the newest 75.
+      const { listings, failed } = await fetchEbayListings(budget.sweep === "all" ? 200 : undefined);
       // Newest first, so running out of time never leaves the same brands unread.
       listings.sort((a, b) => b.createdAt - a.createdAt);
       const eb = await scanEbay(listings, { ...base, deadline: started + budget.ebayMs });

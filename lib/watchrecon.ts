@@ -145,6 +145,65 @@ export async function ebayDetailsCached(id: string): Promise<EbayItemDetails | n
   return det;
 }
 
+// Cache reads asked for at the same moment go out as one MGET: one command and one round trip for all of them.
+const CACHE_BATCH = 50;
+let cacheQueue: { key: string; resolve: (v: unknown) => void; reject: (e: unknown) => void }[] = [];
+function cacheGet<T>(key: string): Promise<T | null> {
+  return new Promise<T | null>((resolve, reject) => {
+    if (!cacheQueue.length) setTimeout(flushCacheQueue, 2);
+    cacheQueue.push({ key, resolve: resolve as (v: unknown) => void, reject });
+  });
+}
+function flushCacheQueue() {
+  const queue = cacheQueue;
+  cacheQueue = [];
+  for (let i = 0; i < queue.length; i += CACHE_BATCH) {
+    const batch = queue.slice(i, i + CACHE_BATCH);
+    redis().mget<unknown[]>(...batch.map((q) => q.key)).then(
+      (vals) => batch.forEach((q, j) => q.resolve(vals[j] ?? null)),
+      (e) => batch.forEach((q) => q.reject(e))
+    );
+  }
+}
+
+const REMEMBER_MS = 60 * 60_000;
+const remembered = new Map<string, { at: number; value: Promise<unknown> }>();
+/** Work out a value once per hour per process, however many listings ask for it at once. Failures are not kept. */
+function once<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const hit = remembered.get(key);
+  if (hit && Date.now() - hit.at < REMEMBER_MS) return hit.value as Promise<T>;
+  const value = work();
+  remembered.set(key, { at: Date.now(), value });
+  value.catch(() => remembered.delete(key));
+  return value;
+}
+
+// eBay listings already checked: one Redis set per 8 hours (this one and the last are read, so 8-16h),
+// because a key for every listing cost a command each.
+const CHECKED_MS = 8 * 3600 * 1000;
+const CHECKED_BATCH = 500;
+const checkedKey = (ago: number) => `wr:echecked1:${Math.floor(Date.now() / CHECKED_MS) - ago}`;
+async function ebayChecked(ids: string[]): Promise<Set<string>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const done = new Set<string>();
+  for (const key of [checkedKey(0), checkedKey(1)]) {
+    for (let i = 0; i < unique.length; i += CHECKED_BATCH) {
+      const chunk = unique.slice(i, i + CHECKED_BATCH);
+      (await redis().smismember(key, chunk)).forEach((v, j) => v && done.add(chunk[j]));
+    }
+  }
+  return done;
+}
+async function markEbayChecked(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const key = checkedKey(0);
+  for (let i = 0; i < ids.length; i += CHECKED_BATCH) {
+    const [first, ...rest] = ids.slice(i, i + CHECKED_BATCH);
+    await redis().sadd(key, first, ...rest);
+  }
+  await redis().expire(key, (2 * CHECKED_MS) / 1000);
+}
+
 /** Ids evaluated in the last 12h, looked up 200 keys per MGET so a big sweep costs a few Redis commands, not thousands. */
 async function alreadyEvaluated(prefix: string, ids: string[]): Promise<Set<string>> {
   const unique = [...new Set(ids.filter(Boolean))];
@@ -171,6 +230,22 @@ const PAGE_SIZE = 50;
  * non-Reddit entries, so a full page can parse to fewer than 50 listings.
  */
 async function getPage(params: Record<string, string | number>, sources: string[] = []): Promise<{ items: WrListing[]; full: boolean }> {
+  while (openPages >= MAX_OPEN_PAGES) await new Promise<void>((r) => pageWaiters.push(r));
+  openPages++;
+  try {
+    return await readPage(params, sources);
+  } finally {
+    openPages--;
+    pageWaiters.shift()?.();
+  }
+}
+
+/** Pages read from WatchRecon at the same time, so checking many listings at once doesn't flood it. */
+const MAX_OPEN_PAGES = 4;
+let openPages = 0;
+const pageWaiters: (() => void)[] = [];
+
+async function readPage(params: Record<string, string | number>, sources: string[]): Promise<{ items: WrListing[]; full: boolean }> {
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
   for (const s of sources) qs.append("source[]", s);
   // Retry transient failures (the 2026-12 full sweep died on one "fetch failed").
@@ -303,9 +378,10 @@ function titleHasBrand(title: string, slug: string): boolean {
  * numbers collide across brands (Rolex 15210 vs Audemars Piguet 15210). Raw asks (with
  * WatchRecon's sold flag) are cached 24h per reference; brand/seller filtering is per listing.
  */
-async function compFor(ref: string, seller: string, title: string): Promise<AskStats | null> {
+type Ask = [price: number, user: string, brand: string, sold: boolean, unworn: boolean];
+async function asksFor(ref: string): Promise<Ask[]> {
   const key = `wr:comp4:${ref}`;
-  let asks = await redis().get<[number, string, string, boolean, boolean][]>(key);
+  let asks = await cacheGet<Ask[]>(key);
   if (!asks) {
     // Digit boundaries so 15210 doesn't match 115210; letters may prefix (M79360N vs 79360N). A "$15000" price isn't a reference.
     const re = new RegExp(`(?<![0-9$])${ref.replace(/[.]/g, "\\.?").replace(/-/g, "-?")}(?![0-9])`, "i");
@@ -318,6 +394,11 @@ async function compFor(ref: string, seller: string, title: string): Promise<AskS
     }
     await redis().set(key, asks, { ex: DAY_MS / 1000 });
   }
+  return asks;
+}
+
+async function compFor(ref: string, seller: string, title: string): Promise<AskStats | null> {
+  const asks = await once(`asks:${ref}`, () => asksFor(ref));
   // One ask per seller (their newest), so somebody reposting the same watch counts once.
   const seen = new Set([seller]);
   const others = asks.filter(([, user, , , unworn]) => !(unworn && !UNWORN.test(title)) && !seen.has(user) && seen.add(user));
@@ -399,10 +480,14 @@ async function compByName(l: WrListing): Promise<AskStats | null> {
   const { brand, model } = modelWords(l.title);
   if (!model.length) return null;
   const key = `wr:ncomp7:${[...brand, ...model].join("-")}:${caseSizeOf(l.title) ?? ""}:${refLine(refOf(l.title)) ?? ""}:${variantSig(l.title)}${UNWORN.test(l.title) ? ":new" : ""}`;
-  const cached = await redis().get<AskStats | "none">(key);
+  return once(key, () => sameModelAsks(l, key, [...brand, ...model].join(" ")));
+}
+
+async function sameModelAsks(l: WrListing, key: string, query: string): Promise<AskStats | null> {
+  const cached = await cacheGet<AskStats | "none">(key);
   if (cached) return cached === "none" ? null : cached;
 
-  const items = await get({ query: [...brand, ...model].join(" "), last_days: 0, price_start: PRICE_MIN, price_end: 30000 });
+  const items = await get({ query, last_days: 0, price_start: PRICE_MIN, price_end: 30000 });
   // One ask per seller (their newest), so somebody reposting the same watch counts once.
   const bySeller = new Map<string, { price: number; sold: boolean }>();
   for (const i of items) {
@@ -570,10 +655,10 @@ function fromStats(st: AskStats, what: string, byName: boolean): Comp {
 }
 
 /** Your saved sold prices, reloaded every 10 minutes at most. */
-let saved: { at: number; comps: Record<string, SavedComp> } | null = null;
-async function savedComps(): Promise<Record<string, SavedComp>> {
+let saved: { at: number; comps: Promise<Record<string, SavedComp>> } | null = null;
+function savedComps(): Promise<Record<string, SavedComp>> {
   if (!saved || Date.now() - saved.at > 10 * 60_000) {
-    saved = { at: Date.now(), comps: await compsLoadAll<SavedComp>().catch(() => ({})) };
+    saved = { at: Date.now(), comps: compsLoadAll<SavedComp>().catch(() => ({})) };
   }
   return saved.comps;
 }
@@ -955,6 +1040,11 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
   return { fetched: listings.length, evaluated, deals, soldIds, droppedIds: judged.filter((id) => !kept.has(id)), outOfTime };
 }
 
+/** eBay listings checked at the same time. */
+const EBAY_AT_ONCE = 24;
+/** This many failed lookups means the price source is down, so the rest wait for the next scan. */
+const EBAY_MAX_FAILURES = 25;
+
 /**
  * Score eBay listings with the same live comps and rules as Reddit (reference
  * comps from WatchRecon asks), after stricter junk filtering: no vintage, ladies or
@@ -967,31 +1057,29 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
   let evaluated = 0;
   let outOfTime = false;
   const judgedEbay: string[] = [];
-  const done = await alreadyEvaluated("wr:eeval6:", listings.map((l) => l.id));
-  for (const l of listings) {
-    if (Date.now() > opts.deadline) { outOfTime = true; break; }
-    if (!l.price || l.price < PRICE_MIN) continue;
-    if (excludedListing("ebay", l.title)) continue;
-    if (/parts|not working/i.test(l.condition ?? "")) continue;
-    if (l.leafCategoryIds?.length && !l.leafCategoryIds.includes("31387")) continue;
-    if ((l.sellerFeedback ?? 0) < 20 || (l.sellerPositivePct ?? 100) < 97) continue;
+  const worth = listings.filter(
+    (l) =>
+      l.price && l.price >= PRICE_MIN &&
+      !excludedListing("ebay", l.title) &&
+      !/parts|not working/i.test(l.condition ?? "") &&
+      (!l.leafCategoryIds?.length || l.leafCategoryIds.includes("31387")) &&
+      (l.sellerFeedback ?? 0) >= 20 && (l.sellerPositivePct ?? 100) >= 97
+  );
+  const done = await ebayChecked(worth.map((l) => l.id));
 
-    const evalKey = `wr:eeval6:${l.id}`;
-    if (done.has(l.id)) continue;
-    evaluated++;
-    judgedEbay.push(l.id);
+  const check = async (l: RawListing): Promise<Deal | null> => {
+    const price = l.price ?? 0;
     const seller = l.sellerName ?? "";
-    const allowName = MICRO.test(l.title) || l.price <= opts.collectionMax; // any brand up to the collection budget gets comps from the same model
+    const allowName = MICRO.test(l.title) || price <= opts.collectionMax; // any brand up to the collection budget gets comps from the same model
     const comp = await compOf(l.title, seller, allowName);
-    await redis().set(evalKey, 1, { ex: 12 * 3600 });
-    if (!comp) continue;
-    const total = l.price + (l.shippingCost ?? 0);
-    if (total < 0.3 * comp.ask) continue;
+    if (!comp) return null;
+    const total = price + (l.shippingCost ?? 0);
+    if (total < 0.3 * comp.ask) return null;
     // Cheap pre-check, then read the listing itself: titles often leave out quartz, size and
     // condition, which is where most of the bad resale estimates came from.
-    if (!judge(total, comp, l.title, 9999, opts, false)) continue;
+    if (!judge(total, comp, l.title, 9999, opts, false)) return null;
     const det = await ebayDetailsCached(l.id);
-    if (det && ebayDetailProblem(det)) continue;
+    if (det && ebayDetailProblem(det)) return null;
     const caseMm = caseSizeOf(l.title) ?? ebayCaseMm(det);
     const title = caseMm && !caseSizeOf(l.title) ? `${l.title} ${caseMm}mm` : l.title;
 
@@ -1003,10 +1091,10 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
     if (!det) flags.push("Listing details unavailable — check movement, size and condition");
 
     const v = judge(total, comp, title, daysUp, opts, flags.length > 0);
-    if (!v) continue;
+    if (!v) return null;
     const ref = refOf(l.title);
     const now = Date.now();
-    deals.push({
+    return {
       source: "ebay",
       id: l.id,
       title: l.title,
@@ -1045,8 +1133,34 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
       compBasis: comp.basis,
       compCount: comp.compCount,
       flags,
-    });
-  }
+    };
+  };
+
+  // Many at once, since nearly all the time goes on waiting for price lookups. Newest listings start first.
+  const queue = worth.filter((l) => !done.has(l.id));
+  let next = 0;
+  let failures = 0;
+  let lastError: unknown;
+  await Promise.all(
+    Array.from({ length: EBAY_AT_ONCE }, async () => {
+      while (next < queue.length && failures < EBAY_MAX_FAILURES) {
+        if (Date.now() > opts.deadline) { outOfTime = true; return; }
+        const l = queue[next++];
+        try {
+          const deal = await check(l);
+          evaluated++;
+          judgedEbay.push(l.id);
+          if (deal) deals.push(deal);
+        } catch (e) {
+          failures++; // left unmarked, so the next scan tries it again
+          lastError = e;
+        }
+      }
+    })
+  );
+  if (failures) console.error(`[scan] ${failures} eBay listings could not be checked:`, (lastError as Error)?.message);
+  if (failures >= EBAY_MAX_FAILURES) outOfTime = true; // the price source is down: keep what was found, finish next scan
+  await markEbayChecked(judgedEbay);
   const keptEbay = new Set(deals.map((d) => d.id));
   return { evaluated, deals, droppedIds: judgedEbay.filter((id) => !keptEbay.has(id)), outOfTime };
 }
