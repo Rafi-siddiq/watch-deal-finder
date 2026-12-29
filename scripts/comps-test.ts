@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { parseSoldPaste } from "../lib/comps/parse.ts";
 import { compFlags, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
-import { DEFAULT_COSTS, maxPay } from "../lib/comps/maxPay.ts";
+import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, queryForDeal, refFromText, researchUrl } from "../lib/comps/key.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
 
@@ -83,6 +83,7 @@ eq("own sales add up", c.venues.mine?.sales.map((s) => s.price), [1500, 1550]);
 eq("own sale does not hide stale eBay prices", compFlags(mergeSales(five(90), "ref:1", "x", "mine", at(1500))!, now).length, 1);
 
 eq("max pay on Chrono24", maxPay(1400, DEFAULT_COSTS), 1120);
+eq("HydroConquest loses money at its real sold price", profitAt(1016, 1341, DEFAULT_COSTS), -426);
 eq("max pay on eBay", maxPay(1400, { ...DEFAULT_COSTS, sellOn: "ebay", feePct: 15 }), 1005);
 eq("max pay floor", maxPay(100, DEFAULT_COSTS), 0);
 

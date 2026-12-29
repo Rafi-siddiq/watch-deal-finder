@@ -3,8 +3,8 @@ import type { AiReview, Deal } from "@/lib/types";
 import type { SavedComp } from "@/lib/comps/types";
 import { compFlags, typicalPrice } from "@/lib/comps/stats";
 import { venueLabel } from "@/lib/comps/venues";
-import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
-import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, postedAgo, sellsFast, recentlyVerified } from "@/components/dealUtils";
+import { maxPay, profitAt, type ResaleCosts } from "@/lib/comps/maxPay";
+import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, medianAsk, postedAgo, sellsFast, recentlyVerified } from "@/components/dealUtils";
 import { btn, LinkOut } from "@/components/ui";
 
 /** Listing photo with a plain fallback (missing / broken image). */
@@ -27,22 +27,17 @@ function Photo({ url }: { url?: string }) {
 
 type Figure = { label: string; value: string; tone?: string };
 
-/** The three numbers to act on. Saved sold prices win over the scanner's own estimate. */
+/** Sold prices when saved; otherwise only what other sellers ask, never a profit. */
 function figures(d: Deal, comp: SavedComp | undefined, costs: ResaleCosts): Figure[] {
   const ask = { label: "Asking", value: fmtMoney(d.price) };
   if (comp) {
     const sold = typicalPrice(comp, costs.sellOn).median;
-    const limit = maxPay(sold, costs);
-    return [ask, { label: "Sold for", value: fmtMoney(sold) }, { label: "Pay at most", value: fmtMoney(limit), tone: d.price <= limit ? "text-success" : "text-warning" }];
+    const profit = profitAt(sold, d.price, costs);
+    return [ask, { label: "Sold for", value: fmtMoney(sold) }, { label: "Your profit", value: fmtMoney(profit), tone: profit >= costs.profit ? "text-success" : profit > 0 ? "text-warning" : "text-danger" }];
   }
-  // Lowballs, and cheap/micro deals whose value is in an offer below the ask.
-  if ((d.kind === "lowball" || d.kind === "micro" || d.kind === "cheap") && d.maxOffer && d.maxOffer >= 0.5 * d.price && d.maxOffer < d.price) {
-    return [ask, { label: "Est. resale", value: fmtMoney(d.median) }, { label: "Offer up to", value: fmtMoney(d.maxOffer), tone: "text-brand" }];
-  }
-  if (d.kind === "collection" || d.kind === "micro") {
-    return [ask, { label: "Others ask", value: fmtMoney(d.median) }, { label: "Under market", value: `${Math.round(d.discount * 100)}%`, tone: "text-success" }];
-  }
-  return [ask, { label: "Est. resale", value: fmtMoney(d.median) }, { label: "Est. profit", value: fmtMoney(d.estimatedNetProfit), tone: d.estimatedNetProfit > 0 ? "text-success" : "text-muted" }];
+  const others = medianAsk(d);
+  const under = Math.round((1 - d.price / others) * 100);
+  return [ask, { label: "Others ask", value: fmtMoney(others) }, { label: under >= 0 ? "Below others" : "Above others", value: `${Math.abs(under)}%` }];
 }
 
 /** "listed 42 days, reposted 14×, first asked $4,500" — the repost-proof age story. */
@@ -124,13 +119,14 @@ export default function DealRow({
 }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const { offer, basis } = offerFor(d);
-  const message = draftOfferMessage(d, offer);
   const flags = d.flags ?? [];
   const quiet = maybeSold(d);
   const source = d.source === "ebay" ? "eBay" : d.sub === "watch_swap" ? "r/watch_swap" : "r/Watchexchange";
   const verdict = d.ai ? VERDICT[d.ai.verdict] : null;
   const typical = comp ? typicalPrice(comp, costs.sellOn) : null;
+  const limit = typical ? maxPay(typical.median, costs) : undefined;
+  const { offer, basis } = offerFor(d, limit);
+  const message = draftOfferMessage(d, offer);
   const compWarnings = comp ? compFlags(comp) : [];
 
   const copy = async () => {
@@ -168,11 +164,19 @@ export default function DealRow({
 
       {comp && typical && (
         <p className="mt-3 text-[13px] text-muted">
+          {limit !== undefined && <span className="text-foreground">Pay at most {fmtMoney(limit)}. </span>}
           From {typical.n} {typical.venue ? `${venueLabel(typical.venue)} ` : ""}sale{typical.n === 1 ? "" : "s"} you saved for {comp.label}, {fmtMoney(typical.low)} to {fmtMoney(typical.high)}.
           {compWarnings.length > 0 && <span className="text-warning"> {compWarnings.join(". ")}.</span>}
         </p>
       )}
-      {d.ai?.note && (
+      {!comp && d.compBasis && (
+        <p className="mt-3 text-[13px] text-muted">
+          {d.compCount ? `Compared with ${d.compCount} asking price${d.compCount === 1 ? "" : "s"}` : "Compared with a typical asking price"}
+          {d.compBasis.startsWith("similar listings") && " for similar watches, not this exact one"}. No sold prices saved yet.
+        </p>
+      )}
+      {/* The note was written from asking prices, so real sold prices replace it. */}
+      {!comp && d.ai?.note && (
         <p className="mt-3 max-w-3xl text-[14px] leading-snug">
           {verdict && <span className={`font-medium ${verdict.tone}`}>{verdict.label}: </span>}
           {d.ai.note}
@@ -231,7 +235,7 @@ export default function DealRow({
               {d.compBasis && (
                 <>
                   <dt className="text-muted">Estimate from</dt>
-                  <dd>{d.compBasis}</dd>
+                  <dd>{d.compBasis.replace("sells ~", "guess ~")}</dd>
                 </>
               )}
               {d.ai && d.ai.issues.length > 0 && (

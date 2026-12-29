@@ -134,12 +134,12 @@ async function brief(d: Deal): Promise<string> {
     `Deal type: ${d.kind}`,
     `Title: ${d.title}`,
     `Asking: $${d.price}${d.source === "ebay" && d.shippingIncluded !== undefined ? ` (includes $${d.shippingIncluded} shipping)` : ""}`,
-    `Comparison: ~$${d.median} ${d.kind === "collection" || d.kind === "micro" ? "(what other sellers ask)" : "(conservative likely sale price: median of sold posts, else the cheapest quarter of same-model asks)"} — ${d.compBasis ?? "unknown basis"}`,
+    `Comparison: ~$${d.median} ${d.kind === "collection" || d.kind === "micro" ? "(what other sellers ask)" : "(a guess from what other sellers ask, NOT a sold price; never call it one)"} — ${d.compBasis ?? "unknown basis"}`,
     d.kind === "lowball" || ((d.kind === "micro" || d.kind === "cheap") && (d.maxOffer ?? 0) >= 0.5 * d.price)
       ? `Max offer that still hits the profit target: $${d.maxOffer}`
       : d.kind === "collection" || d.kind === "micro"
         ? `Priced ${Math.round(d.discount * 100)}% below the comparison`
-        : `Estimated flip profit at asking: $${d.estimatedNetProfit}`,
+        : `Guessed flip profit at asking, unproven until sold prices are checked: $${d.estimatedNetProfit}`,
     `Listed: ${d.daysListed} days${d.reposts ? `, reposted ${d.reposts}x` : ""}${d.firstPrice && d.firstPrice > d.price ? `, first asked $${d.firstPrice}` : ""}`,
   ];
   if (d.caseMm) lines.push(`Case size (from title): ${d.caseMm}mm`);

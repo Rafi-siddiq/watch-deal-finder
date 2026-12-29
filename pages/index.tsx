@@ -23,9 +23,9 @@ const VIEWS: { key: View; label: string }[] = [
 type Tab = "all" | "flips" | "cheap" | "lowball" | "micro" | "collection";
 const TABS: { key: Tab; label: string; blurb: string }[] = [
   { key: "all", label: "All", blurb: "Everything the scanner is tracking on Reddit and eBay." },
-  { key: "flips", label: "Flips", blurb: "Priced under what the same reference sells for. These go fast, so message quickly." },
-  { key: "cheap", label: "Under $1,500", blurb: "Nets $150 or more as listed, or has sat 2+ weeks and an offer still nets about $250." },
-  { key: "lowball", label: "Lowball", blurb: "Listed 3+ weeks. Offer up to the amount shown and you still clear about $400." },
+  { key: "flips", label: "Flips", blurb: "Priced well under what others ask. Check sold prices before you message." },
+  { key: "cheap", label: "Under $1,500", blurb: "Cheaper watches priced under what others ask, or listed 2+ weeks and open to an offer." },
+  { key: "lowball", label: "Lowball", blurb: "Listed 3+ weeks, so the seller may take less. Check sold prices to set your offer." },
   { key: "micro", label: "Microbrands", blurb: "Traska, Kuoe, Lorier, Baltic, Farer and others, 10% or more under similar listings or open to a low offer." },
   { key: "collection", label: "Collection", blurb: "Under 40mm, within your collection budget, and 10% or more below what others ask." },
 ];
@@ -448,7 +448,7 @@ export default function Dashboard() {
               )}
 
               <p className="mt-8 max-w-2xl text-[13px] leading-relaxed text-muted">
-                Estimated resale is 93% of what other sellers ask, so check sold prices before you buy. Open the post first too, since it may already be gone.
+                Asking prices usually run higher than sold prices. Profit only shows once you save sold prices for that watch. Open the post first too, since it may already be gone.
               </p>
             </>
           )}

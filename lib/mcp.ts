@@ -33,7 +33,7 @@ const TOOLS = [
       "Search the watch deals the scanner has found on r/Watchexchange, r/watch_swap and eBay (re-scanned every 15 minutes). " +
       "Kinds: fresh = underpriced flip at asking; lowball = 21+ days unsold, make an offer up to maxOffer; cheap = flips under $1,500; " +
       "micro = microbrands (Traska, Farer, Christopher Ward...); collection = under 40mm, at least 10% under resale, for the owner's own collection. " +
-      "resale is the conservative likely sale price for flips (median of sold posts, else the cheapest quarter of same-model asks) and the median ask for collection/micro; " +
+      "resale is a guess from asking prices for flips (NOT sold prices; confirm with real sales before recommending a buy) and the median ask for collection/micro; " +
       "pctOfResale under 75 with estNet >= 150 is the owner's flip bar. " +
       "Always show the url, and for Reddit sellers the uslUrl (Universal Scammer List check). Flags and ai.note list known problems.",
     inputSchema: {

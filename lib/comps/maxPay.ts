@@ -15,6 +15,11 @@ export interface ResaleCosts {
 /** The owner sells mostly on Chrono24. Shipping and profit match config/watchlist.json. */
 export const DEFAULT_COSTS: ResaleCosts = { sellOn: "chrono24", feePct: 6.5, shipping: 35, profit: 150 };
 
+/** Profit if you buy at `price` and it sells for `resale`. */
+export function profitAt(resale: number, price: number, c: ResaleCosts): number {
+  return Math.round(resale * (1 - c.feePct / 100) - c.shipping - price);
+}
+
 /** Highest price to pay and still clear the profit: resale - fees - shipping - profit, rounded down to $5. */
 export function maxPay(resale: number, c: ResaleCosts): number {
   const raw = resale * (1 - c.feePct / 100) - c.shipping - c.profit;

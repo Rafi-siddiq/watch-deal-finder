@@ -25,9 +25,9 @@ const OLDER_PAGES_PER_RUN = 12;
 /** Pages read per subreddit by a quick "newest" sweep (~10h of r/WE): catches fresh posts within minutes. */
 const QUICK_PAGES = 4;
 
-/** Reddit resale: ~3.5% PayPal G&S fee + ~$30 insured shipping. */
-const SALE_KEEP = 0.965;
-const SALE_COST = 30;
+/** The owner resells mostly on Chrono24: ~6.5% fee + ~$35 insured shipping (same as DEFAULT_COSTS in lib/comps/maxPay.ts). */
+const SALE_KEEP = 0.935;
+const SALE_COST = 35;
 /**
  * Resale for profit math is conservative: the median of posts marked sold when there are
  * 3+, else the lower of the cheapest quarter of other sellers' asks and 90% of the median
