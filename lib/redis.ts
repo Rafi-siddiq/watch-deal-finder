@@ -251,6 +251,6 @@ export async function compsLoadAll<T>(): Promise<Record<string, T>> {
 }
 
 /** Remove a saved comp. */
-export async function compsDelete(field: string): Promise<void> {
-  await redis().hdel(COMPS_KEY, field);
+export async function compsDelete(...fields: string[]): Promise<void> {
+  await redis().hdel(COMPS_KEY, ...fields);
 }

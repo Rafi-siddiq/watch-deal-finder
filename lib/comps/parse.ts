@@ -135,8 +135,16 @@ function problemWith(title: string, ref?: string): string | undefined {
   return undefined;
 }
 
-/** Every sale in a paste, not yet judged. */
+/** Every sale in a paste, not yet judged. Whole eBay pages are read one by one, each with its own filters. */
 function readSales(text: string): Candidate[] {
+  const pages = text.split(/^(?=Skip to main content)/m).filter((p) => p.trim());
+  return pages.flatMap((p) => {
+    const used = usedOnly(p);
+    return readPage(p).map((c) => (used ? { ...c, used } : c));
+  });
+}
+
+function readPage(text: string): Candidate[] {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const found = isTyped(text) ? parseTyped(text) : lines.some((l) => RESEARCH_MARK.test(l)) ? parseResearch(lines) : parsePage(lines);
   return found.filter((c) => c.price >= 20 && c.price <= 500_000);
@@ -157,9 +165,15 @@ function dropOutliers(rows: Candidate[]): void {
   }
 }
 
+/** eBay research was filtered to used conditions only, so a listing that sold many is still used. */
+function usedOnly(text: string): boolean {
+  const chips = text.match(/condition filter[^\n]*\n([\s\S]*?)\n\s*sold\s*active/i)?.[1].split("\n").map((l) => l.trim()) ?? [];
+  return chips.some((l) => /^(?:used|pre-?owned|very good|good|acceptable)$/i.test(l)) && !chips.some((l) => /^(?:brand )?new\b/i.test(l));
+}
+
 function judge(rows: Candidate[], ref?: string): void {
   for (const c of rows) {
-    c.reason = problemWith(c.title, ref) ?? ((c.qty ?? 1) >= DEALER_QTY ? `${c.qty} sold ${DEALER}` : undefined);
+    c.reason = problemWith(c.title, ref) ?? (!c.used && (c.qty ?? 1) >= DEALER_QTY ? `${c.qty} sold ${DEALER}` : undefined);
     c.include = !c.reason;
   }
 }
@@ -197,20 +211,20 @@ export interface WatchGroup {
 
 /**
  * Split a paste of many different watches (a whole brand's sold results) by reference number.
- * Sales with no reference in the title can't be placed, so they are only counted.
+ * Sales with no reference in the title can't be placed, so they are handed back separately.
  */
-export function parseManyWatches(text: string): { groups: WatchGroup[]; unplaced: number } {
-  if (isForSalePaste(text) || isTyped(text)) return { groups: [], unplaced: 0 };
+export function parseManyWatches(text: string): { groups: WatchGroup[]; unplaced: Candidate[] } {
+  if (isForSalePaste(text) || isTyped(text)) return { groups: [], unplaced: [] };
   const byRef = new Map<string, Candidate[]>();
   const seen = new Set<string>();
-  let unplaced = 0;
+  const unplaced: Candidate[] = [];
   for (const c of readSales(text)) {
     // The same page pasted twice counts once.
     const id = `${c.title}|${c.price}|${c.soldDate ?? ""}`;
     if (seen.has(id)) continue;
     seen.add(id);
     const ref = refTokens(c.title)[0];
-    if (!ref) unplaced++;
+    if (!ref) unplaced.push(c);
     else byRef.set(ref, [...(byRef.get(ref) ?? []), c]);
   }
   const groups = [...byRef].map(([ref, rows]) => {
@@ -220,7 +234,7 @@ export function parseManyWatches(text: string): { groups: WatchGroup[]; unplaced
       const b = brandIn(r.title);
       if (b) counts.set(b, (counts.get(b) ?? 0) + 1);
     }
-    const brand = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const brand = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? (/^l\d\.\d{3}/.test(ref) ? "Longines" : undefined);
     for (const r of rows) {
       const b = brandIn(r.title);
       if (r.include && brand && b && b !== brand) {

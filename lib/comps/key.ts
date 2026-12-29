@@ -2,12 +2,12 @@ import type { SavedComp } from "./types";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "");
 
-/** Letters before a hyphen and number that are not a reference: "ETA-2824", "WR-100M", "mid-1960". */
-const NOT_REF = /^(?:eta|cal|sn|no|wr|mid|pre|late|circa|size|approx)-|^fc-\d{3}$|^(?:cal|eta)\d|^\d+(?:m|mm|ft|k|hz)$/;
+/** Not references: "ETA-2824", "ESA9210", "WR-100M", "mid-1960", "1950s". */
+const NOT_REF = /^(?:eta|cal|sn|no|wr|mid|pre|late|circa|size|approx)-|^fc-\d{3}$|^(?:cal|eta|esa)\d|^(?:1[89]|20)\d0s$|^\d+(?:m|mm|ft|k|hz)$/;
 
 const REFS = new RegExp(
   [
-    "l\\d\\.\\d{3}\\.\\d\\.\\d{2}\\.\\d", // Longines L2.385.4.76.6
+    "l\\d\\.\\d{3}(?:\\.\\d(?:\\.\\d{2}(?:\\.\\d)?)?)?", // Longines L2.385.4.76.6, or L2.385.4
     "[tmc]\\d{3}\\.\\d{3}(?:\\.\\d{2}\\.\\d{3}\\.\\d{2})?", // Tissot T137.407.11.041.00, Mido, Certina
     "fc-\\d{3}[a-z0-9]{2,12}", // Frederique Constant FC-303NB5B6
     "r[aekn]-[a-z]{2}\\d[a-z0-9]{4}", // Orient RK-AV0B03B
@@ -25,12 +25,31 @@ const REFS = new RegExp(
 );
 
 /**
+ * One reference per watch: the parts that only change the dial, strap or finish are dropped,
+ * because sellers leave them off or copy them wrong. Two spellings of a watch then share a price.
+ */
+function sameWatch(ref: string): string {
+  return ref
+    .replace(/^(l\d\.\d{3}\.\d)\.\d{2}(?:\.\d)?$/, "$1") // Longines L3.742.4.56.6 -> L3.742.4
+    .replace(/^(\d{4}\.\d{2})\.\d{2}$/, "$1") // Omega 3570.50.00 -> 3570.50
+    .replace(/^fc-(\d{3})fc(\d{3})/, "fc-$1$2")
+    .replace(/^(fc-\d{6})[a-z].*$/, "$1") // Frederique FC-303310X3P5 -> FC-303310: case backs list every size and finish
+    .replace(/^(fc-\d{3}x\d?[a-z]+)\d+$/, "$1") // FC-270X3P4 -> FC-270X3P
+    .replace(/^(fc-\w*\d[a-z]{1,3}\d)b$/, "$1"); // FC-303BL4NH6B is FC-303BL4NH6 on a bracelet
+}
+
+/** The references in a text, one spelling per watch. See rawRefs for what counts as one. */
+export function refTokens(text: string): string[] {
+  return rawRefs(text).map(sameWatch);
+}
+
+/**
  * Reference-looking tokens in free text, lowercased and written one way, so the same watch
  * matches however a seller typed it (RK AV0B03B -> rk-av0b03b, FC-303/310X3P5 -> fc-303310x3p5,
- * SPB121J1 -> spb121, M79030N -> 79030n). Calibers, beat rates, depth ratings, year ranges and
+ * SPB121J1 -> spb121, M79030N -> 79030n, L37884066 -> l3.788.4.06.6). Calibers, beat rates, depth ratings, year ranges and
  * shop stock numbers (#12345) are skipped. A family alone (FC-303) is not a reference.
  */
-export function refTokens(text: string): string[] {
+function rawRefs(text: string): string[] {
   // Oris sellers write 733 7707 4065, 7707 or 7562P; the four digits name the model.
   if (/\boris\b/i.test(text)) {
     const models = text.replace(/#\s?\w+/g, " ").match(/\b7\d{3}(?=[a-z]{0,2}\b)/gi);
@@ -42,6 +61,7 @@ export function refTokens(text: string): string[] {
     .replace(/\b(?:19|20)\d\d-(?:19|20)\d\d\b/g, " ")
     .replace(/\b(s[a-z]{2,3}\d{3})[jkp]\d\b/gi, "$1")
     .replace(/\bm(\d{5}[a-z]{0,2})\b/gi, "$1")
+    .replace(/\bl(\d)(\d{3})(\d)(\d{2})(\d)\b/gi, "L$1.$2.$3.$4.$5")
     .replace(/\bfc[\s-]?(\d{3})\/?([a-z0-9]*)/gi, "fc-$1$2")
     .replace(/\b(r[aekn])[\s-]?([a-z]{2}\d[a-z0-9]{4})(?:\d{2}[a-z])?\b/gi, "$1-$2");
   if (/\b(?:seiko|credor)\b/i.test(text)) t = t.replace(/\b(?!19|20)(\d{4}) (\d{4})\b/g, "$1-$2");
@@ -84,7 +104,9 @@ function modelFromTitle(title: string, brand: string): string {
 export function queryForDeal(d: CompDealInfo): string {
   const text = `${d.brand} ${d.title}`;
   // The scanner sometimes keeps only the start of a reference (L3.782), so the title's comes first.
-  const ref = refFromText(text)?.toUpperCase() ?? d.refNumber;
+  // Longines sellers mostly write the short number, and it finds the long one too.
+  const raw = rawRefs(text)[0];
+  const ref = (raw?.startsWith("l") ? sameWatch(raw) : raw)?.toUpperCase() ?? d.refNumber;
   const brand = brandIn(text) ?? d.brand;
   return `${brand} ${ref ?? (d.model || modelFromTitle(d.title, brand))}`.trim();
 }

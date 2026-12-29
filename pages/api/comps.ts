@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { compsDelete, compsGet, compsLoadAll, compsSave, compsSaveMany } from "@/lib/redis";
-import { addSales, mergeSales, upgradeComp } from "@/lib/comps/stats";
+import { addSales, condense, mergeSales, upgradeComp } from "@/lib/comps/stats";
 import { VENUES } from "@/lib/comps/venues";
 import type { SavedComp, VenueSales } from "@/lib/comps/types";
 
@@ -32,7 +32,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     if (req.method === "GET") {
       const all = await compsLoadAll<SavedComp>();
-      return res.status(200).json({ ok: true, comps: Object.fromEntries(Object.entries(all).map(([k, c]) => [k, upgradeComp(c)])) });
+      const { comps, removed } = condense(Object.fromEntries(Object.entries(all).map(([k, c]) => [k, upgradeComp(c)])));
+      // Only when a watch was saved under two spellings: keep the joined entry, then drop the old ones.
+      if (removed.length) {
+        const joined = Object.fromEntries(Object.entries(comps).filter(([k, c]) => JSON.stringify(all[k]) !== JSON.stringify(c)));
+        if (Object.keys(joined).length) await compsSaveMany(joined);
+        await compsDelete(...removed);
+      }
+      return res.status(200).json({ ok: true, comps });
     }
     if (req.method !== "POST") {
       res.setHeader("Allow", "GET, POST");

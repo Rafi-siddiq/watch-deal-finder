@@ -1,4 +1,5 @@
 import type { CompSample, PriceStats, SavedComp, Venue, VenueSales } from "./types";
+import { brandIn, refTokens } from "./key.ts";
 import { venueLabel } from "./venues.ts";
 
 export const STALE_AFTER_DAYS = 60;
@@ -58,6 +59,43 @@ export function addSales(prev: SavedComp | undefined, key: string, label: string
   const venues = { ...prev?.venues, [venue]: { savedAt: now, sales: [...all.values()] } };
   const stats = summarize(Object.values(venues).flatMap((v) => v.sales));
   return stats && { key, label: prev?.label ?? label, ...stats, savedAt: now, venues };
+}
+
+/**
+ * Saved prices with one entry per watch: spellings that now count as the same reference are
+ * joined, and entries saved under something that isn't a reference ("1950S") are dropped.
+ */
+export function condense(comps: Record<string, SavedComp>): { comps: Record<string, SavedComp>; removed: string[] } {
+  const out: Record<string, SavedComp> = {};
+  const removed: string[] = [];
+  // Entries already under the right name first, so their label is kept.
+  const name = (c: SavedComp) => (c.key.startsWith("ref:") ? refTokens(c.label)[0] : undefined);
+  const entries = Object.values(comps).map((c) => ({ c, ref: name(c) }));
+  for (const { c, ref } of entries.sort((a, b) => Number(`ref:${b.ref}` === b.c.key) - Number(`ref:${a.ref}` === a.c.key))) {
+    if (!c.key.startsWith("ref:")) {
+      out[c.key] = c;
+      continue;
+    }
+    const key = `ref:${ref}`;
+    if (!ref || key !== c.key) removed.push(c.key);
+    if (!ref) continue;
+    const label = `${brandIn(c.label) ?? ""} ${ref.toUpperCase()}`.trim();
+    if (!out[key]) {
+      out[key] = key === c.key ? c : { ...c, key, label };
+      continue;
+    }
+    const into = out[key];
+    const venues = { ...into.venues };
+    for (const [v, s] of Object.entries(c.venues) as [Venue, VenueSales][]) {
+      const have = venues[v]?.sales ?? [];
+      // The same dated sale can be saved under both spellings.
+      const fresh = s.sales.filter((x) => !x.soldDate || !have.some((h) => h.price === x.price && h.soldDate === x.soldDate));
+      venues[v] = { savedAt: Math.max(venues[v]?.savedAt ?? 0, s.savedAt), sales: [...have, ...fresh] };
+    }
+    const stats = summarize(Object.values(venues).flatMap((v) => v.sales));
+    if (stats) out[key] = { key, label: into.label, ...stats, savedAt: Math.max(into.savedAt, c.savedAt), venues };
+  }
+  return { comps: out, removed };
 }
 
 /** Comps saved before places were tracked were all from eBay; keep their price as eBay sales. */

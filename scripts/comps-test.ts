@@ -1,7 +1,7 @@
 // Run: npm run test:comps   (exits non-zero on failure)
 import { readFileSync } from "node:fs";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, parseSoldPaste } from "../lib/comps/parse.ts";
-import { addSales, compFlags, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
+import { addSales, compFlags, condense, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
@@ -89,7 +89,7 @@ eq("max pay on eBay", maxPay(1400, { ...DEFAULT_COSTS, sellOn: "ebay", feePct: 1
 eq("max pay floor", maxPay(100, DEFAULT_COSTS), 0);
 
 eq("refs", ["tudor 91450", "Omega Seamaster 166.010", "grand seiko sbgx097", "Longines L2.385.4.76.6", "Rolex 126610LN", "Seiko 28800 bph 200M", "Ref.91450"].map(refFromText), [
-  "91450", "166.010", "sbgx097", "l2.385.4.76.6", "126610ln", undefined, "91450",
+  "91450", "166.010", "sbgx097", "l2.385.4", "126610ln", undefined, "91450",
 ]);
 eq("key", [keyFromQuery("Tudor 91450"), keyFromQuery("tudor 1926 ref 91450"), keyFromQuery("Hamilton Khaki Field")], ["ref:91450", "ref:91450", "model:hamilton-khaki-field"]);
 
@@ -119,7 +119,7 @@ const brandPage = [
 const many = parseManyWatches(brandPage);
 const counts = Object.fromEntries(many.groups.map((g) => [g.label, g.rows.filter((r) => r.include).length]));
 eq("sorted by reference", counts, { "Grand Seiko SBGP005": 2, "Rolex 15210": 2, "Seiko SPB121": 2, "Tudor 79030N": 1 });
-eq("no reference is counted, not guessed", many.unplaced, 1);
+eq("no reference is listed, not guessed", many.unplaced.map((c) => c.title), ["Vintage Seiko Automatic Mens Watch"]);
 eq("pasting the same page twice changes nothing", parseManyWatches(`${brandPage}\n${brandPage}`).groups.map((g) => g.rows.length), many.groups.map((g) => g.rows.length));
 eq("own sales typed one per line", parseManyWatches("Tudor 91450 $1,400\nGrand Seiko SBGX261 $1,900").groups.map((g) => [g.label, g.rows[0].price]).sort(), [["Grand Seiko SBGX261", 1900], ["Tudor 91450", 1400]]);
 const forSale = "$1,808.11\nAvg listing price\n7\nTotal active listings\nGrand Seiko SBGF017 Quartz\n, preview full size image\nGrand Seiko SBGF017 Quartz\nEdit\n\n$1,749.00\nFree shipping\n–\n0\nNov 15, 2026";
@@ -134,9 +134,15 @@ eq("SPB121 price is used for SPB121J1", findComp({ brand: "Seiko", model: "Alpin
 eq("research link", [/keywords=tudor\+91450&/, /conditionId=3000/, /tabName=SOLD/].every((r) => r.test(researchUrl("tudor 91450"))), true);
 // --- How each brand writes its references ---
 for (const [title, want] of [
-  ["Frederique Constant Men's Highlife Automatic Silver Watch 41 MM FC-310S4NH6B", "fc-310s4nh6b"],
+  ["Frederique Constant Men's Highlife Automatic Silver Watch 41 MM FC-310S4NH6B", "fc-310s4nh6"],
   ["FREDERIQUE CONSTANT Moonphase Heart Beat FC-335MC", "fc-335mc"],
-  ["Frederique Constant FC-303/310X3P5 Silver", "fc-303310x3p5"],
+  ["Frederique Constant FC-303/310X3P5 Silver", "fc-303310"],
+  ["Frederique Constant FC-270X3P4 Persuasion", "fc-270x3p"],
+  ["LONGINES HydroConquest L3.673.4 Automatic Chronograph Men's Watch 41mm", "l3.673.4"],
+  ["Longines HydroConquest 42mm Green Dial Automatic Watch L37884066", "l3.788.4"],
+  ["Vintage 1940s Longines Weems Second-Setting", undefined],
+  ["Rare Vintage LONGINES Ultronic Chronograph ESA9210", undefined],
+  ["Omega Seamaster 2255.80.00", "2255.80"],
   ["Frederique Constant FC303NB5B6", "fc-303nb5b6"],
   ["23mm Strap For Frederique Constant FC-303 Calfskin", undefined],
   ["Orient Star RK AV0B03B Automatic", "rk-av0b03b"],
@@ -151,13 +157,25 @@ for (const [title, want] of [
   ["Casio G-Shock GMW-B5000D-1", "gmw-b5000d"],
   ["RADO Golden Horse 633.3649.2", "633.3649"],
   ["Hamilton Khaki Field H69439411", "h69439411"],
-  ["Longines HydroConquest L3.782.4.96.9", "l3.782.4.96.9"],
+  ["Longines HydroConquest L3.782.4.96.9", "l3.782.4"],
   ["Omega Seamaster 166.010 cal 565", "166.010"],
   ["Mid-1960s Omega with ETA-2824 WR-100M", undefined],
 ] as const) eq(title, refTokens(title)[0], want);
 eq("a deal finds its price however the reference is typed", findComp({ brand: "Orient", model: "", title: "Orient Star RK AV0B03B Skeleton" }, { "ref:rk-av0b03b": { key: "ref:rk-av0b03b", label: "Orient Star RK-AV0B03B" } as SavedComp })?.key, "ref:rk-av0b03b");
 eq("search without a reference names the model", ["Farer Oxley GMT Automatic Watch (Limited Edition)", "RADO Golden Horse Automatic 30 Jewels Date Men's Watch"].map((title) => queryForDeal({ brand: title.split(" ")[0], model: "", title })), ["Farer Oxley GMT", "Rado Golden Horse"]);
 const dealer = parseManyWatches(row("Frederique Constant Men's Automatic Black Watch 40MM FC-303NB5B6", "588.32", "0.00", 6, "Dec 10, 2026"));
+const usedPage = (chips: string) => `Skip to main content\nCondition filter (2 selected)\nFilter Applied\n\n${chips}\n\nSoldActive\nAvg sold price\n${row("LONGINES HydroConquest L3.673.4 Automatic 41mm", "704.65", "40.00", 4, "Dec 27, 2026")}`;
+eq("unless the page was filtered to used", [usedPage("Used\n\n\nGood"), usedPage("New\n\n\nUsed"), `${usedPage("New")}\n${usedPage("Used")}`].map((t) => parseManyWatches(t).groups[0].rows.some((r) => r.include)), [true, false, false]);
+const saved = (key: string, label: string, sales: { price: number; soldDate?: string }[]) => [key, { key, label, ...summarize(sales)!, savedAt: now, venues: { ebay: { savedAt: now, sales } } } as SavedComp] as const;
+const tidy = condense(Object.fromEntries([
+  saved("ref:fc-303310x3p4", "Frederique Constant FC-303310X3P4", [{ price: 600, soldDate: "2026-12-01" }, { price: 700, soldDate: "2026-12-02" }]),
+  saved("ref:fc-303310", "Frederique Constant FC-303310", [{ price: 600, soldDate: "2026-12-01" }, { price: 800, soldDate: "2026-12-03" }]),
+  saved("ref:1950s", "Longines 1950S", [{ price: 800 }]),
+  saved("ref:91450", "Tudor 91450", [{ price: 1400 }, { price: 1400 }]),
+  saved("model:farer-oxley-gmt", "Farer Oxley GMT", [{ price: 500 }]),
+]));
+eq("one entry per watch, same sale once, junk dropped", [Object.values(tidy.comps).map((c) => [c.label, c.n, c.median]).sort(), tidy.removed.sort()], [[["Farer Oxley GMT", 1, 500], ["Frederique Constant FC-303310", 3, 700], ["Tudor 91450", 2, 1400]], ["ref:1950s", "ref:fc-303310x3p4"]]);
+eq("tidying twice changes nothing", condense(tidy.comps), { comps: tidy.comps, removed: [] });
 eq("a listing that sold many is new stock", [dealer.groups[0].key, dealer.groups[0].rows[0].include, onlyNewWatches(dealer.groups[0].rows)], ["ref:fc-303nb5b6", false, true]);
 
 if (fails.length) {

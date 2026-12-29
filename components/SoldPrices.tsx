@@ -8,6 +8,7 @@ import { SELL_ON, VENUES, venueLabel } from "@/lib/comps/venues";
 import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney } from "@/components/dealUtils";
 import CopyBack from "@/components/CopyBack";
+import SavedList from "@/components/SavedList";
 import ManyPrices, { ALL_NEW, FOR_SALE } from "@/components/ManyPrices";
 import { btn, field, LinkOut, pill } from "@/components/ui";
 import { useCopiedPage } from "@/components/useCopiedPage";
@@ -55,7 +56,6 @@ export default function SoldPrices({
   const [text, setText] = useState("");
   const [venue, setVenue] = useState<Venue>("ebay");
   const [rows, setRows] = useState<Candidate[]>([]);
-  const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [savedKey, setSavedKey] = useState("");
@@ -65,7 +65,6 @@ export default function SoldPrices({
   const existing = key ? comps[key] : undefined;
   const kept = rows.filter((r) => r.include);
   const stats = useMemo(() => summarize(rows.filter((r) => r.include)), [rows]);
-  const saved = useMemo(() => Object.values(comps).sort((a, b) => b.savedAt - a.savedAt), [comps]);
 
   function read(t: string, q = query) {
     setText(t);
@@ -256,54 +255,12 @@ export default function SoldPrices({
       <aside className="flex flex-col gap-8 lg:pt-1">
         <Costs costs={costs} onChange={onCosts} />
         <div>
-          <h2 className="text-[15px] font-semibold">Saved watches</h2>
-          {saved.length === 0 ? (
-            <p className="mt-1 text-[14px] text-muted">Watches you save show up here, and on any deal with the same reference.</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-border border-y border-border">
-              {(showAll ? saved : saved.slice(0, SAVED_SHOWN)).map((c) => (
-                <li key={c.key} className="flex items-center gap-2 py-1">
-                  <button onClick={() => open(c)} className="min-w-0 flex-1 py-2 text-left">
-                    <span className="flex justify-between gap-3 text-[14px]">
-                      <span className="truncate font-medium">{c.label}</span>
-                      <span className="tabular-nums">{fmtMoney(typicalPrice(c, costs.sellOn).median)}</span>
-                    </span>
-                    <span className="flex justify-between gap-3 text-[13px] text-muted">
-                      <span className={compFlags(c).length ? "text-warning" : ""}>{compFlags(c)[0] ?? `${c.n} sales`}</span>
-                      <span className="shrink-0 tabular-nums">pay {fmtMoney(maxPay(typicalPrice(c, costs.sellOn).median, costs))}</span>
-                    </span>
-                  </button>
-                  {c.key.startsWith("ref:") && (
-                    <a href={researchUrl(c.label)} target="_blank" rel="noopener noreferrer" onClick={() => onRefresh(c)} aria-label={`Refresh ${c.label}`} title="Refresh from eBay" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-card-hover hover:text-foreground">
-                      <RefreshIcon />
-                    </a>
-                  )}
-                  <button onClick={() => remove(c)} aria-label={`Delete ${c.label}`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-card-hover hover:text-danger">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {saved.length > SAVED_SHOWN && (
-            <button onClick={() => setShowAll((v) => !v)} className={`${btn.quiet} mt-2`}>{showAll ? "Show fewer" : `Show all ${saved.length}`}</button>
-          )}
+          <SavedList comps={comps} deals={deals} costs={costs} onOpen={open} onRefresh={onRefresh} onDelete={remove} />
         </div>
       </aside>
     </div>
   );
 }
-
-function RefreshIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M20 11a8 8 0 00-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0014.3 4L20 15M20 20v-5h-5" />
-    </svg>
-  );
-}
-
-/** Saved watches listed before "Show all". */
-const SAVED_SHOWN = 10;
 
 const HOW_TO: Record<Venue, string> = {
   ebay: "On the eBay page, select everything (Ctrl+A), copy it (Ctrl+C), and paste it here. You can also type prices, like 1400, 1350, 1450.",

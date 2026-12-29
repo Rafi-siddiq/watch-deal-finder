@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
-import type { SavedComp, Venue } from "@/lib/comps/types";
+import type { Candidate, SavedComp, Venue } from "@/lib/comps/types";
 import { brandIn, findComp, researchUrl } from "@/lib/comps/key";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, type WatchGroup } from "@/lib/comps/parse";
 import { summarize } from "@/lib/comps/stats";
@@ -23,7 +23,9 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [groups, setGroups] = useState<WatchGroup[]>([]);
-  const [unplaced, setUnplaced] = useState(0);
+  const [unplaced, setUnplaced] = useState<Candidate[]>([]);
+  /** Sales the last save left out because their titles have no reference number. */
+  const [leftOut, setLeftOut] = useState<Candidate[]>([]);
   const [open, setOpen] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -45,6 +47,7 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
     setUnplaced(r.unplaced);
     setOpen("");
     setNote(null);
+    setLeftOut([]);
   }
 
   const page = useCopiedPage((t) => {
@@ -71,7 +74,9 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
     setBusy(true);
     try {
       const n = await onSave(ready.map((g) => ({ key: g.key, label: g.label, samples: g.rows.filter((r) => r.include).map(({ price, qty, soldDate }) => ({ price, qty, soldDate })) })));
+      const rest = unplaced;
       read("");
+      setLeftOut(rest);
       setNote({ text: `Saved ${n} watch${n === 1 ? "" : "es"}. Deals with those references now show your profit.` });
     } catch (e) {
       setNote({ text: `Not saved: ${(e as Error).message}. Your paste is still here, so you can try again.`, bad: true });
@@ -101,10 +106,11 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
       <textarea id="many-paste" value={text} onChange={(e) => read(e.target.value)} rows={groups.length ? 2 : 6} placeholder="Paste here" className={`${field} mt-2.5 py-2.5 text-[14px]`} />
       {text.trim() && rows.length === 0 && (
         <p className="mt-2 text-[14px] text-warning">
-          {isForSalePaste(text) ? FOR_SALE : unplaced ? `Found ${unplaced} sales, but none has a reference number in the title.` : "No sold prices found in that. Make sure the sold results have loaded, then copy the page again."}
+          {isForSalePaste(text) ? FOR_SALE : unplaced.length ? `Found ${unplaced.length} sales, but none has a reference number in the title.` : "No sold prices found in that. Make sure the sold results have loaded, then copy the page again."}
         </p>
       )}
       {note && <p role="status" className={`mt-3 text-[14px] ${note.bad ? "text-danger" : "text-success"}`}>{note.text}</p>}
+      <NoReference sales={leftOut} />
 
       {rows.length > 0 && !ready.length && onlyNewWatches(groups.flatMap((g) => g.rows)) && (
         <p role="status" className="mt-3 text-[14px] text-warning">{ALL_NEW}</p>
@@ -115,8 +121,8 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
           <h3 className="text-[17px] font-semibold">{ready.length ? `${ready.length} watch${ready.length === 1 ? "" : "es"}, ${sales} sale${sales === 1 ? "" : "s"}` : `${rows.length} watch${rows.length === 1 ? "" : "es"} found, none ticked`}</h3>
           <p className="mt-0.5 text-[14px] text-muted">
             Tap a watch to see its sales. Parts, new watches and odd prices are already left out.
-            {unplaced > 0 && ` ${unplaced} more had no reference number, so they can't be sorted.`}
           </p>
+          <NoReference sales={unplaced} />
           <ul className="mt-3 divide-y divide-border border-y border-border">
             {rows.map((g) => (
               <li key={g.key}>
@@ -157,6 +163,24 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
         </div>
       )}
     </>
+  );
+}
+
+/** Sales that can't be matched to a watch, so it's clear what was left out and why. */
+function NoReference({ sales }: { sales: Candidate[] }) {
+  if (!sales.length) return null;
+  return (
+    <details className="mt-2 text-[14px]">
+      <summary className="cursor-pointer text-muted">{sales.length} left out: no reference number in the title</summary>
+      <ul className="mt-2 rounded-lg bg-surface px-3 py-1">
+        {sales.map((s, i) => (
+          <li key={i} className="flex justify-between gap-3 py-1.5">
+            <span className="min-w-0">{s.title}</span>
+            <span className="tabular-nums text-muted">{fmtMoney(s.price)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

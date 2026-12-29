@@ -15,6 +15,8 @@ export interface Candidate extends CompSample {
   shipping?: number;
   /** true = counted in the stats unless the owner unticks it. */
   include: boolean;
+  /** The page it came from only showed used watches. */
+  used?: boolean;
   /** Why it was auto-unticked (parts, unworn, other model, far-off price). */
   reason?: string;
 }
