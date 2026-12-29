@@ -1,5 +1,5 @@
 import type { Candidate } from "./types";
-import { refTokens } from "./key.ts";
+import { brandIn, refTokens } from "./key.ts";
 
 const NOT_WORKING = /\b(?:for parts|parts only|parts or repair|(?:for|needs) repair|not working|non[- ]?working|doesn'?t work|broken|defective|as[- ]is|untested|spares)\b/i;
 const NOT_REAL = /\b(?:replica|homage|fake)\b/i;
@@ -8,6 +8,8 @@ const PIECE_ONLY = /\b(?:strap|band|bracelet|box(?:es)?|case|dial|movement|bezel
 /** Accessory words also appear in real watch titles ("sapphire crystal", "leather strap"), so they
  *  only count against a title that has nothing saying it is a whole watch. */
 const ACCESSORY = /\b(?:strap|band|bracelet|links?|clasp|buckle|crystal|bezel|booklet|manual|pouch|empty box|watch box)\b/i;
+/** Small parts whose titles name the watch they fit. */
+const SPARE = /\b(?:gasket|(?:battery|strap|band|bracelet|crystal|links?|buckle|clasp|bezel|case ?back|crown|hands?)\s+(?:for|fits?))\b/i;
 /** "with ... bracelet" / "on a strap" describes a watch and what it comes with. */
 const COMES_WITH = /(?:\bwith|\bw\/?|\bon)\s(?:\S+\s){0,5}(?:strap|band|bracelet)\b/i;
 const WHOLE_WATCH = /\b(?:watch|wristwatch|automatic|auto|quartz|chronograph|dial|\d{2}(?:\.\d)?\s?mm|full set)\b/i;
@@ -41,6 +43,8 @@ function sale(title: string, item: number, shipping: number | undefined, soldDat
 }
 
 /** Marks the start of each row when eBay's Product Research (Terapeak) table is copied. */
+/** Rows on Product Research's Active tab show "Free shipping" or "+$35.00 shipping"; Sold rows show "0% Free shipping". */
+const STILL_FOR_SALE = /^(?:free shipping|\+\$[\d,.]+ shipping)$/i;
 const RESEARCH_MARK = /^,?\s*preview full size image$/i;
 
 /**
@@ -56,7 +60,7 @@ function parseResearch(lines: string[]): Candidate[] {
     const title = row[0] ?? lines[at - 1] ?? "";
     const cells = row.slice(1);
     const priceAt = cells.findIndex((c) => /^\$/.test(c));
-    if (priceAt < 0) return;
+    if (priceAt < 0 || cells.some((c) => STILL_FOR_SALE.test(c))) return;
     const shipAt = cells.findIndex((c, i) => i > priceAt && /^\$/.test(c));
     const freeAt = cells.findIndex((c) => /free shipping/i.test(c));
     const qty = freeAt >= 0 ? cells.slice(freeAt + 1).find((c) => /^\d[\d,]*$/.test(c)) : undefined;
@@ -89,7 +93,7 @@ function parsePage(lines: string[]): Candidate[] {
     }
     if (amount !== undefined) {
       const words = line.replace(new RegExp(DOLLARS.source, "g"), " ").replace(SLASH_DATE, " ").replace(MONTH_DATE, " ").replace(/\s+/g, " ").trim();
-      const inline = words.length > 12 && !NOISE.test(words);
+      const inline = (words.length > 12 || refTokens(words).length > 0) && !NOISE.test(words);
       if (inline || title) out.push(sale(inline ? words : title, amount, undefined, toIso(line) ?? date));
       title = "";
       date = undefined;
@@ -117,7 +121,7 @@ function problemWith(title: string, ref?: string): string | undefined {
   if (NOT_WORKING.test(title)) return "Parts or not working";
   if (NOT_REAL.test(title)) return "Not genuine";
   if (LOT.test(title)) return "Lot of several";
-  if (PIECE_ONLY.test(title) || (ACCESSORY.test(title) && !WHOLE_WATCH.test(title) && !COMES_WITH.test(title))) return "Accessory, not a watch";
+  if (SPARE.test(title) || PIECE_ONLY.test(title) || (ACCESSORY.test(title) && !WHOLE_WATCH.test(title) && !COMES_WITH.test(title))) return "Accessory, not a watch";
   if (ref && !title.toLowerCase().includes(ref)) {
     const other = refTokens(title)[0];
     if (other) return `Different model (${other.toUpperCase()})`;
@@ -126,33 +130,93 @@ function problemWith(title: string, ref?: string): string | undefined {
   return undefined;
 }
 
+/** Every sale in a paste, not yet judged. */
+function readSales(text: string): Candidate[] {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const found = isTyped(text) ? parseTyped(text) : lines.some((l) => RESEARCH_MARK.test(l)) ? parseResearch(lines) : parsePage(lines);
+  return found.filter((c) => c.price >= 20 && c.price <= 500_000);
+}
+
+const isTyped = (text: string) => !/[a-z]{3}/i.test(text);
+
+/** Untick sales far from the typical price (parts, sets, typos). */
+function dropOutliers(rows: Candidate[]): void {
+  const kept = rows.filter((c) => c.include);
+  if (kept.length < 4) return;
+  const m = median(kept.map((c) => c.price));
+  for (const c of kept) {
+    if (c.price > m * 2.5 || c.price < m / 2.5) {
+      c.include = false;
+      c.reason = "Price far from the rest";
+    }
+  }
+}
+
+function judge(rows: Candidate[], ref?: string): void {
+  for (const c of rows) {
+    c.reason = problemWith(c.title, ref);
+    c.include = !c.reason;
+  }
+}
+
+/** True when a paste is eBay research's Active tab: watches still for sale, so no sold prices. */
+export function isForSalePaste(text: string): boolean {
+  return /avg listing price|total active listings/i.test(text) && !/avg sold price/i.test(text);
+}
+
 /**
  * Turn a paste (eBay Product Research, eBay's sold search page, or typed prices) into sales
  * for the owner to review. Nothing is saved here, and every line can be ticked or unticked.
  */
 export function parseSoldPaste(text: string, opts: { ref?: string } = {}): Candidate[] {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const typed = !/[a-z]{3}/i.test(text);
-  const found = (typed ? parseTyped(text) : lines.some((l) => RESEARCH_MARK.test(l)) ? parseResearch(lines) : parsePage(lines)).filter(
-    (c) => c.price >= 20 && c.price <= 500_000
-  );
+  if (isForSalePaste(text)) return [];
+  const found = readSales(text);
+  if (!isTyped(text)) judge(found, opts.ref?.toLowerCase());
+  dropOutliers(found);
+  return found;
+}
 
-  if (!typed) {
-    const ref = opts.ref?.toLowerCase();
-    for (const c of found) {
-      c.reason = problemWith(c.title, ref);
-      c.include = !c.reason;
-    }
+export interface WatchGroup {
+  key: string;
+  label: string;
+  rows: Candidate[];
+}
+
+/**
+ * Split a paste of many different watches (a whole brand's sold results) by reference number.
+ * Sales with no reference in the title can't be placed, so they are only counted.
+ */
+export function parseManyWatches(text: string): { groups: WatchGroup[]; unplaced: number } {
+  if (isForSalePaste(text) || isTyped(text)) return { groups: [], unplaced: 0 };
+  const byRef = new Map<string, Candidate[]>();
+  const seen = new Set<string>();
+  let unplaced = 0;
+  for (const c of readSales(text)) {
+    // The same page pasted twice counts once.
+    const id = `${c.title}|${c.price}|${c.soldDate ?? ""}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const ref = refTokens(c.title)[0];
+    if (!ref) unplaced++;
+    else byRef.set(ref, [...(byRef.get(ref) ?? []), c]);
   }
-  const kept = found.filter((c) => c.include);
-  if (kept.length >= 4) {
-    const m = median(kept.map((c) => c.price));
-    for (const c of kept) {
-      if (c.price > m * 2.5 || c.price < m / 2.5) {
-        c.include = false;
-        c.reason = "Price far from the rest";
+  const groups = [...byRef].map(([ref, rows]) => {
+    judge(rows, ref);
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      const b = brandIn(r.title);
+      if (b) counts.set(b, (counts.get(b) ?? 0) + 1);
+    }
+    const brand = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    for (const r of rows) {
+      const b = brandIn(r.title);
+      if (r.include && brand && b && b !== brand) {
+        r.include = false;
+        r.reason = `Different brand (${b})`;
       }
     }
-  }
-  return found;
+    dropOutliers(rows);
+    return { key: `ref:${ref}`, label: `${brand ? `${brand} ` : ""}${ref.toUpperCase()}`, rows };
+  });
+  return { groups: groups.sort((a, b) => b.rows.length - a.rows.length), unplaced };
 }

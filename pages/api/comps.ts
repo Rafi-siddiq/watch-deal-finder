@@ -1,17 +1,32 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { compsDelete, compsGet, compsLoadAll, compsSave } from "@/lib/redis";
-import { mergeSales, upgradeComp } from "@/lib/comps/stats";
+import { compsDelete, compsGet, compsLoadAll, compsSave, compsSaveMany } from "@/lib/redis";
+import { addSales, mergeSales, upgradeComp } from "@/lib/comps/stats";
 import { VENUES } from "@/lib/comps/venues";
-import type { SavedComp } from "@/lib/comps/types";
+import type { SavedComp, VenueSales } from "@/lib/comps/types";
 
 /**
  * Sold-price comps, entered by hand (pasted from eBay, Chrono24 or anywhere else). PIN-gated by proxy.ts.
  *   GET                                   -> { comps: Record<key, SavedComp> }
  *   POST { action:"save", key, label, venue, samples:[{price,qty?,soldDate?}] } -> { comp }
+ *   POST { action:"saveMany", venue, watches:[{key,label,samples}] } -> { comps }   (adds to what is saved)
  *   POST { action:"delete", key }
  * Only numbers and dates are stored: no seller names, item links or photos.
  */
 export const config = { api: { bodyParser: { sizeLimit: "1mb" } } };
+
+const MAX_WATCHES = 400;
+
+/** Keep only price, count and date from what was sent. */
+function cleanSales(samples: unknown): VenueSales["sales"] {
+  return (Array.isArray(samples) ? samples : [])
+    .slice(0, 500)
+    .map((s: { price?: unknown; qty?: unknown; soldDate?: unknown }) => ({
+      price: Number(s?.price),
+      qty: Math.max(1, Math.floor(Number(s?.qty)) || 1),
+      soldDate: typeof s?.soldDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.soldDate) ? s.soldDate : undefined,
+    }))
+    .filter((s) => Number.isFinite(s.price) && s.price > 0);
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -25,6 +40,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
 
+    const venue = VENUES.find((v) => v.id === body.venue)?.id;
+
+    if (body.action === "saveMany") {
+      if (!venue) return res.status(400).json({ ok: false, error: "venue required" });
+      const watches = Array.isArray(body.watches) ? (body.watches as { key?: unknown; label?: unknown; samples?: unknown }[]) : [];
+      if (!watches.length) return res.status(400).json({ ok: false, error: "nothing to save" });
+      if (watches.length > MAX_WATCHES) return res.status(400).json({ ok: false, error: `save up to ${MAX_WATCHES} watches at a time` });
+      const saved = await compsLoadAll<SavedComp>();
+      const comps: Record<string, SavedComp> = {};
+      for (const w of watches) {
+        const sales = cleanSales(w?.samples);
+        if (typeof w?.key !== "string" || !/^ref:[a-z0-9.-]{3,40}$/.test(w.key) || !sales.length) continue;
+        const label = typeof w.label === "string" ? w.label.slice(0, 120) : w.key;
+        const comp = addSales(saved[w.key] && upgradeComp(saved[w.key]), w.key, label, venue, sales);
+        if (comp) comps[w.key] = comp;
+      }
+      if (!Object.keys(comps).length) return res.status(400).json({ ok: false, error: "no valid prices to save" });
+      await compsSaveMany(comps);
+      return res.status(200).json({ ok: true, comps });
+    }
+
     const key = typeof body.key === "string" ? body.key.slice(0, 120) : "";
     if (!key) return res.status(400).json({ ok: false, error: "key required" });
 
@@ -35,16 +71,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (body.action === "save") {
       const label = typeof body.label === "string" ? body.label.slice(0, 120) : key;
-      const venue = VENUES.find((v) => v.id === body.venue)?.id;
       if (!venue) return res.status(400).json({ ok: false, error: "venue required" });
-      const sales = (Array.isArray(body.samples) ? body.samples : [])
-        .slice(0, 500)
-        .map((s: { price?: unknown; qty?: unknown; soldDate?: unknown }) => ({
-          price: Number(s?.price),
-          qty: Math.max(1, Math.floor(Number(s?.qty)) || 1),
-          soldDate: typeof s?.soldDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.soldDate) ? s.soldDate : undefined,
-        }))
-        .filter((s) => Number.isFinite(s.price) && s.price > 0);
+      const sales = cleanSales(body.samples);
       if (!sales.length) return res.status(400).json({ ok: false, error: "no valid prices to save" });
       const prev = await compsGet<SavedComp>(key);
       const comp = mergeSales(prev ? upgradeComp(prev) : undefined, key, label, venue, sales);

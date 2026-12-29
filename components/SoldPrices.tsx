@@ -2,11 +2,12 @@ import { useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
 import type { Candidate, PriceStats, SavedComp, Venue } from "@/lib/comps/types";
 import { chrono24Url, keyFromQuery, queryForDeal, refFromText, researchUrl, soldSearchUrl } from "@/lib/comps/key";
-import { parseSoldPaste } from "@/lib/comps/parse";
+import { isForSalePaste, parseSoldPaste } from "@/lib/comps/parse";
 import { compFlags, MIN_SALES, summarize, typicalPrice, type Typical } from "@/lib/comps/stats";
 import { SELL_ON, VENUES, venueLabel } from "@/lib/comps/venues";
 import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney } from "@/components/dealUtils";
+import ManyPrices, { FOR_SALE } from "@/components/ManyPrices";
 import { btn, field, LinkOut, pill } from "@/components/ui";
 
 const fmtDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -25,6 +26,7 @@ async function post(body: unknown) {
  */
 export default function SoldPrices({
   deal,
+  deals,
   comps,
   costs,
   onCosts,
@@ -34,17 +36,21 @@ export default function SoldPrices({
 }: {
   /** The deal this was opened from, if any. */
   deal: Deal | null;
+  /** The whole deal list, to suggest which brands to look up. */
+  deals: Deal[];
   comps: Record<string, SavedComp>;
   costs: ResaleCosts;
   onCosts: (c: ResaleCosts) => void;
-  onSaved: (c: SavedComp) => void;
+  onSaved: (c: SavedComp[]) => void;
   onDeleted: (key: string) => void;
   onBack: () => void;
 }) {
   const [query, setQuery] = useState(deal ? queryForDeal(deal) : "");
+  const [many, setMany] = useState(false);
   const [text, setText] = useState("");
   const [venue, setVenue] = useState<Venue>("ebay");
   const [rows, setRows] = useState<Candidate[]>([]);
+  const [showAll, setShowAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [savedKey, setSavedKey] = useState("");
@@ -72,6 +78,7 @@ export default function SoldPrices({
   }
 
   function open(c: SavedComp) {
+    setMany(false);
     setQuery(c.label);
     read("");
     window.scrollTo({ top: 0 });
@@ -82,7 +89,7 @@ export default function SoldPrices({
     setError("");
     try {
       const j = await post({ action: "save", key, label: name, venue, samples: kept.map(({ price, qty, soldDate }) => ({ price, qty, soldDate })) });
-      onSaved(j.comp as SavedComp);
+      onSaved([j.comp as SavedComp]);
       setText("");
       setRows([]);
       setSavedKey(key);
@@ -120,6 +127,12 @@ export default function SoldPrices({
 
         <div>
           <h2 className="mb-5 text-[26px] font-semibold leading-tight tracking-tight">Sold prices</h2>
+          <div role="group" aria-label="How many watches" className="mb-6 flex gap-2">
+            <button type="button" onClick={() => setMany(false)} aria-pressed={!many} className={pill(!many)}>One watch</button>
+            <button type="button" onClick={() => setMany(true)} aria-pressed={many} className={pill(many)}>Many at once</button>
+          </div>
+          {!many && (
+            <>
           <label htmlFor="comp-watch" className="block text-[15px] font-semibold">Which watch?</label>
           <p className="mt-0.5 text-[14px] text-muted">Brand and reference number work best.</p>
           <input id="comp-watch" value={query} onChange={(e) => rename(e.target.value)} placeholder="Tudor 91450" className={`${field} mt-2.5 h-11`} />
@@ -129,6 +142,8 @@ export default function SoldPrices({
               <LinkOut href={soldSearchUrl(name)}>eBay sold listings</LinkOut>
               <LinkOut href={chrono24Url(name)}>Chrono24</LinkOut>
             </div>
+          )}
+            </>
           )}
 
           <fieldset className="mt-6">
@@ -148,6 +163,19 @@ export default function SoldPrices({
             </div>
           </fieldset>
 
+          {many ? (
+            <ManyPrices
+              venue={venue}
+              deals={deals}
+              comps={comps}
+              onSave={async (watches) => {
+                const saved = Object.values((await post({ action: "saveMany", venue, watches })).comps as Record<string, SavedComp>);
+                onSaved(saved);
+                return saved.length;
+              }}
+            />
+          ) : (
+            <>
           <label htmlFor="comp-paste" className="mt-6 block text-[15px] font-semibold">{venue === "mine" ? "What did you sell it for?" : "Paste the results"}</label>
           <p className="mt-0.5 text-[14px] text-muted">{HOW_TO[venue]}</p>
           <textarea
@@ -159,13 +187,15 @@ export default function SoldPrices({
             className={`${field} mt-2.5 py-2.5 text-[14px]`}
           />
           {text.trim() && rows.length === 0 && (
-            <p className="mt-2 text-[14px] text-warning">No sold prices found in that. Make sure the sold results have loaded, then copy the page again, or type the prices.</p>
+            <p className="mt-2 text-[14px] text-warning">{isForSalePaste(text) ? FOR_SALE : "No sold prices found in that. Make sure the sold results have loaded, then copy the page again, or type the prices."}</p>
+          )}
+            </>
           )}
           {error && <p role="alert" className="mt-2 text-[14px] text-danger">{error}</p>}
         </div>
 
-        {rows.length > 0 && stats && <Result price={{ ...stats, venue }} costs={costs} ask={deal?.price} />}
-        {rows.length === 0 && existing && (
+        {!many && rows.length > 0 && stats && <Result price={{ ...stats, venue }} costs={costs} ask={deal?.price} />}
+        {!many && rows.length === 0 && existing && (
           <Result
             price={typicalPrice(existing, costs.sellOn)}
             comp={existing}
@@ -176,7 +206,7 @@ export default function SoldPrices({
           />
         )}
 
-        {rows.length > 0 && (
+        {!many && rows.length > 0 && (
           <div className="mt-8">
             <div className="pb-3">
               <h2 className="text-[15px] font-semibold">Check the matches</h2>
@@ -219,7 +249,7 @@ export default function SoldPrices({
             <p className="mt-1 text-[14px] text-muted">Watches you save show up here, and on any deal with the same reference.</p>
           ) : (
             <ul className="mt-2 divide-y divide-border border-y border-border">
-              {saved.map((c) => (
+              {(showAll ? saved : saved.slice(0, SAVED_SHOWN)).map((c) => (
                 <li key={c.key} className="flex items-center gap-2 py-1">
                   <button onClick={() => open(c)} className="min-w-0 flex-1 py-2 text-left">
                     <span className="flex justify-between gap-3 text-[14px]">
@@ -238,11 +268,17 @@ export default function SoldPrices({
               ))}
             </ul>
           )}
+          {saved.length > SAVED_SHOWN && (
+            <button onClick={() => setShowAll((v) => !v)} className={`${btn.quiet} mt-2`}>{showAll ? "Show fewer" : `Show all ${saved.length}`}</button>
+          )}
         </div>
       </aside>
     </div>
   );
 }
+
+/** Saved watches listed before "Show all". */
+const SAVED_SHOWN = 10;
 
 const HOW_TO: Record<Venue, string> = {
   ebay: "On the eBay page, select everything (Ctrl+A), copy it (Ctrl+C), and paste it here. You can also type prices, like 1400, 1350, 1450.",

@@ -41,6 +41,25 @@ export function mergeSales(prev: SavedComp | undefined, key: string, label: stri
   return stats && { key, label, ...stats, savedAt: now, venues };
 }
 
+/**
+ * Add sales from a page of many watches. Several pages can hold the same reference, so these
+ * join the ones already saved; a sale with the same price and date counts once, and sales
+ * over a year old drop off.
+ */
+export function addSales(prev: SavedComp | undefined, key: string, label: string, venue: Venue, sales: VenueSales["sales"], now = Date.now()): SavedComp | null {
+  const yearAgo = new Date(now - 365 * 86_400_000).toISOString().slice(0, 10);
+  const all = new Map<string, VenueSales["sales"][number]>();
+  for (const s of [...(prev?.venues[venue]?.sales ?? []), ...sales]) {
+    if (s.soldDate && s.soldDate < yearAgo && venue !== "mine") continue;
+    const id = `${s.price}|${s.soldDate ?? ""}`;
+    const same = all.get(id);
+    all.set(id, same ? { ...same, qty: Math.max(same.qty ?? 1, s.qty ?? 1) } : s);
+  }
+  const venues = { ...prev?.venues, [venue]: { savedAt: now, sales: [...all.values()] } };
+  const stats = summarize(Object.values(venues).flatMap((v) => v.sales));
+  return stats && { key, label: prev?.label ?? label, ...stats, savedAt: now, venues };
+}
+
 /** Comps saved before places were tracked were all from eBay; keep their price as eBay sales. */
 export function upgradeComp(c: SavedComp): SavedComp {
   return c.venues ? c : { ...c, venues: { ebay: { savedAt: c.savedAt, sales: [{ price: c.median, qty: c.n }] } } };

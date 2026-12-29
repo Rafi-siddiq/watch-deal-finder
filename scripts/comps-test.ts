@@ -1,7 +1,7 @@
 // Run: npm run test:comps   (exits non-zero on failure)
 import { readFileSync } from "node:fs";
-import { parseSoldPaste } from "../lib/comps/parse.ts";
-import { compFlags, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
+import { isForSalePaste, parseManyWatches, parseSoldPaste } from "../lib/comps/parse.ts";
+import { addSales, compFlags, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, queryForDeal, refFromText, researchUrl } from "../lib/comps/key.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
@@ -101,6 +101,36 @@ eq("query without a reference", queryForDeal(deal("Tudor 1926 36mm full set")), 
 eq("reused on M91450-0011", findComp(deal("[WTS] Tudor 1926 M91450-0011 36mm"), comps)?.key, "ref:91450");
 eq("not reused on another reference", findComp(deal("Tudor Prince 90520"), comps), undefined);
 eq("not reused on a longer number", findComp(deal("Tudor 914501"), comps), undefined);
+// --- Many watches in one paste ---
+const row = (title: string, price: string, ship: string, qty: number, date: string) => `${title}\n, preview full size image\n${title}\nEdit\n\n$${price}\nFixed price\n$${ship}\n0% Free shipping\n${qty}\n$${price}\n–\n${date}`;
+const brandPage = [
+  "Research products", "$1,000.00", "Avg sold price",
+  row("Grand Seiko SBGP005 Blue Dial Box Papers", "2,350.00", "0.00", 1, "Dec 6, 2026"),
+  row("Grand Seiko SBGP005 9F Quartz 40mm Full Set", "2,251.00", "0.00", 1, "Oct 2, 2026"),
+  row("Seiko Prospex Alpinist SPB121J1 Green Dial Automatic", "520.00", "10.00", 2, "Dec 1, 2026"),
+  row("Seiko SPB121 Alpinist 39mm Automatic", "540.00", "0.00", 1, "Dec 3, 2026"),
+  row("Tudor Black Bay 58 M79030N-0001 39mm", "2,900.00", "0.00", 1, "Nov 3, 2026"),
+  row("Rolex Oyster Perpetual Date 15210 34mm", "4,100.00", "0.00", 1, "Nov 3, 2026"),
+  row("Rolex Date 15210 Automatic Silver Dial", "4,000.00", "0.00", 1, "Nov 4, 2026"),
+  row("Audemars Piguet Royal Oak 15210 Automatic", "9,000.00", "0.00", 1, "Nov 4, 2026"),
+  row("Battery for Grand Seiko 9F Quartz SBGP005 Watch", "25.00", "5.00", 1, "Nov 4, 2026"),
+  row("Vintage Seiko Automatic Mens Watch", "120.00", "5.00", 1, "Nov 4, 2026"),
+].join("\n");
+const many = parseManyWatches(brandPage);
+const counts = Object.fromEntries(many.groups.map((g) => [g.label, g.rows.filter((r) => r.include).length]));
+eq("sorted by reference", counts, { "Grand Seiko SBGP005": 2, "Rolex 15210": 2, "Seiko SPB121": 2, "Tudor 79030N": 1 });
+eq("no reference is counted, not guessed", many.unplaced, 1);
+eq("pasting the same page twice changes nothing", parseManyWatches(`${brandPage}\n${brandPage}`).groups.map((g) => g.rows.length), many.groups.map((g) => g.rows.length));
+eq("own sales typed one per line", parseManyWatches("Tudor 91450 $1,400\nGrand Seiko SBGX261 $1,900").groups.map((g) => [g.label, g.rows[0].price]).sort(), [["Grand Seiko SBGX261", 1900], ["Tudor 91450", 1400]]);
+const forSale = "$1,808.11\nAvg listing price\n7\nTotal active listings\nGrand Seiko SBGF017 Quartz\n, preview full size image\nGrand Seiko SBGF017 Quartz\nEdit\n\n$1,749.00\nFree shipping\n–\n0\nNov 15, 2026";
+eq("asking prices are never read as sales", [parseSoldPaste(forSale).length, parseManyWatches(forSale).groups.length, isForSalePaste(forSale), isForSalePaste(brandPage)], [0, 0, true, false]);
+eq("asking rows are skipped without the page header too", parseSoldPaste(forSale.split("\n").slice(4).join("\n")).length, 0);
+const d1 = [{ price: 100, qty: 1, soldDate: "2026-12-01" }, { price: 110, soldDate: "2026-12-02" }];
+const added = addSales(addSales(undefined, "ref:x", "X", "ebay", d1, now)!, "ref:x", "X", "ebay", [d1[1], { price: 120, soldDate: "2026-12-03" }, { price: 90, soldDate: "2024-01-01" }], now)!;
+eq("pages add up without double counting", [added.n, added.median], [3, 110]);
+eq("saved price is not used for another brand", findComp({ brand: "Audemars Piguet", model: "Royal Oak", title: "Audemars Piguet Royal Oak 15210" }, { "ref:15210": { key: "ref:15210", label: "Rolex 15210" } as SavedComp }), undefined);
+eq("SPB121 price is used for SPB121J1", findComp({ brand: "Seiko", model: "Alpinist", title: "Seiko Alpinist SPB121J1" }, { "ref:spb121": { key: "ref:spb121", label: "Seiko SPB121" } as SavedComp })?.key, "ref:spb121");
+
 eq("research link", researchUrl("tudor 91450").includes("/sh/research?marketplace=EBAY-US&keywords=tudor+91450&"), true);
 
 if (fails.length) {

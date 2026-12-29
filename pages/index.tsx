@@ -307,6 +307,8 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [inTab, hidden, showHidden, sort]
   );
+  /** Saved sold prices for each deal, worked out once per load or save. */
+  const compByDeal = useMemo(() => new Map(deals.map((d) => [`${d.source}:${d.id}`, findComp(d, comps)])), [deals, comps]);
   const newInTab = rows.filter(isNew).length;
   const visibleRows = showAll || q ? rows : rows.slice(0, TOP_N);
 
@@ -352,10 +354,11 @@ export default function Dashboard() {
             <SoldPrices
               key={openDeal ? openKey : "any"}
               deal={openDeal}
+              deals={deals}
               comps={comps}
               costs={costs}
               onCosts={changeCosts}
-              onSaved={(c) => setComps((prev) => ({ ...prev, [c.key]: c }))}
+              onSaved={(cs) => setComps((prev) => ({ ...prev, ...Object.fromEntries(cs.map((c) => [c.key, c])) }))}
               onDeleted={(k) => setComps((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== k)))}
               onBack={() => go("deals")}
             />
@@ -436,7 +439,7 @@ export default function Dashboard() {
                           deal={d}
                           href={`/?deal=${encodeURIComponent(key)}`}
                           dim={isTucked(d) || maybeSold(d)}
-                          comp={findComp(d, comps)}
+                          comp={compByDeal.get(key)}
                           costs={costs}
                           isNew={isNew(d)}
                         />
@@ -472,7 +475,7 @@ export default function Dashboard() {
                     closeDeal();
                     markSold(openDeal);
                   }}
-                  comp={findComp(openDeal, comps)}
+                  comp={compByDeal.get(openKey)}
                   costs={costs}
                   onSoldPrices={() => go("sold", openDeal)}
                   onClose={closeDeal}
