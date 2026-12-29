@@ -1,54 +1,37 @@
 import { useEffect, useMemo, useState } from "react";
-import { useReducedMotion, motion } from "framer-motion";
 import Head from "next/head";
 import type { Deal } from "@/lib/types";
 import type { CurrentDrop, DropEvent } from "@/lib/drops";
 import DealRow from "@/components/DealRow";
 import DropsPanel from "@/components/DropsPanel";
 import type { SavedComp } from "@/lib/comps/types";
-import { compKey } from "@/lib/comps/key";
-import { fmtWhen, maybeSold } from "@/components/dealUtils";
+import { findComp } from "@/lib/comps/key";
+import { DEFAULT_COSTS, type ResaleCosts } from "@/lib/comps/maxPay";
+import SoldPrices from "@/components/SoldPrices";
+import { fmtMoney, fmtWhen, maybeSold } from "@/components/dealUtils";
+import { btn, field } from "@/components/ui";
 
-type Tab = "flips" | "cheap" | "lowball" | "micro" | "collection" | "drops";
-
-const TABS: { key: Tab; label: string; blurb: string }[] = [
-  {
-    key: "flips",
-    label: "Flips",
-    blurb: "Reddit and eBay watches priced under what the same reference sells for on Reddit. Fresh underpriced posts go fast, so message quickly.",
-  },
-  {
-    key: "cheap",
-    label: "Cheap",
-    blurb: "Under $1,500: priced to net $150+ as listed, or sitting 2+ weeks where an offer still nets about $250. Your Beaubleu/Feynman range.",
-  },
-  {
-    key: "lowball",
-    label: "Lowball",
-    blurb: "Listed 3+ weeks (reposts counted). Offer up to the amount shown and you still clear about $400 reselling.",
-  },
-  {
-    key: "micro",
-    label: "Micro",
-    blurb: "Popular microbrands (Traska, Kuoe, Maen, Lorier, Baltic, Farer…) priced 10%+ under similar listings, or sitting long enough to offer low and still make about $200.",
-  },
-  {
-    key: "collection",
-    label: "Collection",
-    blurb: "Under 40mm and under your collection budget, priced 10%+ below what other sellers ask.",
-  },
-  {
-    key: "drops",
-    label: "Drops",
-    blurb: "Only drops worth chasing: pieces whose Reddit asks run over retail (flip), or releases from brands that sell out and limited runs that hold retail (popular). Checked hourly. Buy at retail, then keep or flip.",
-  },
+/** The three pages of the site. */
+type View = "deals" | "sold" | "drops";
+const VIEWS: { key: View; label: string }[] = [
+  { key: "deals", label: "Deals" },
+  { key: "sold", label: "Sold prices" },
+  { key: "drops", label: "Drops" },
 ];
 
-function tabOf(d: Deal): Tab {
-  if (d.kind === "lowball") return "lowball";
-  if (d.kind === "micro") return "micro";
-  if (d.kind === "cheap") return "cheap";
-  if (d.kind === "collection") return "collection";
+/** Filters on the Deals page. */
+type Tab = "all" | "flips" | "cheap" | "lowball" | "micro" | "collection";
+const TABS: { key: Tab; label: string; blurb: string }[] = [
+  { key: "all", label: "All", blurb: "Everything the scanner is tracking on Reddit and eBay." },
+  { key: "flips", label: "Flips", blurb: "Priced under what the same reference sells for. These go fast, so message quickly." },
+  { key: "cheap", label: "Under $1,500", blurb: "Nets $150 or more as listed, or has sat 2+ weeks and an offer still nets about $250." },
+  { key: "lowball", label: "Lowball", blurb: "Listed 3+ weeks. Offer up to the amount shown and you still clear about $400." },
+  { key: "micro", label: "Microbrands", blurb: "Traska, Kuoe, Lorier, Baltic, Farer and others, 10% or more under similar listings or open to a low offer." },
+  { key: "collection", label: "Collection", blurb: "Under 40mm, within your collection budget, and 10% or more below what others ask." },
+];
+
+function tabOf(d: Deal): Exclude<Tab, "all"> {
+  if (d.kind === "lowball" || d.kind === "micro" || d.kind === "cheap" || d.kind === "collection") return d.kind;
   return "flips";
 }
 
@@ -72,13 +55,14 @@ function byNewest(a: Deal, b: Deal): number {
   return postedAt(b) - postedAt(a) || b.score - a.score;
 }
 
-/** Deals shown per tab before "Show more". */
-const TOP_N = 8;
+/** Deals shown per filter before "Show more". */
+const TOP_N = 20;
 
 const HIDDEN_KEY = "wdf:hidden";
 const TAB_KEY = "wdf:tab";
 const SORT_KEY = "wdf:sort";
 const VISIT_KEY = "wdf:lastVisit";
+const COSTS_KEY = "wdf:costs";
 
 function readHidden(): Set<string> {
   try {
@@ -97,7 +81,7 @@ export default function Dashboard() {
   const [dropsMeta, setDropsMeta] = useState<{ checkedAt: number | null; brands: string[]; current: CurrentDrop[] }>({ checkedAt: null, brands: [], current: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("flips");
+  const [tab, setTab] = useState<Tab>("all");
   const [search, setSearch] = useState("");
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [showHidden, setShowHidden] = useState(false);
@@ -107,6 +91,10 @@ export default function Dashboard() {
   const [lastVisit, setLastVisit] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState("");
+  const [view, setView] = useState<View>("deals");
+  /** The deal the Sold prices page was opened from. */
+  const [soldFor, setSoldFor] = useState<Deal | null>(null);
+  const [costs, setCosts] = useState<ResaleCosts>(DEFAULT_COSTS);
   /** Saved sold-price comps, by reference/model key (see lib/comps). */
   const [comps, setComps] = useState<Record<string, SavedComp>>({});
 
@@ -169,15 +157,15 @@ export default function Dashboard() {
 
   useEffect(() => {
     let active = true;
+    // Saved sold prices: one request per page load, separate from the deals so either can fail alone.
+    fetch("/api/comps")
+      .then((r) => r.json())
+      .then((j) => active && j.ok && setComps(j.comps as Record<string, SavedComp>))
+      .catch(() => {});
     (async () => {
       try {
         const next = await loadDeals();
         if (active && next) setDeals(next);
-        // Saved sold comps: one request per page load. A failure just means no comps are shown.
-        fetch("/api/comps")
-          .then((r) => r.json())
-          .then((j) => active && j.ok && setComps(j.comps as Record<string, SavedComp>))
-          .catch(() => {});
       } catch (e) {
         if (active) setError((e as Error).message || "Network error");
       } finally {
@@ -193,6 +181,8 @@ export default function Dashboard() {
           try {
             const savedSort = localStorage.getItem(SORT_KEY);
             if (savedSort === "best" || savedSort === "newest") setSort(savedSort);
+            const savedCosts = JSON.parse(localStorage.getItem(COSTS_KEY) || "null") as Partial<ResaleCosts> | null;
+            if (savedCosts) setCosts({ ...DEFAULT_COSTS, ...savedCosts });
             setLastVisit(Number(localStorage.getItem(VISIT_KEY)) || 0);
             localStorage.setItem(VISIT_KEY, String(Date.now()));
           } catch {
@@ -215,6 +205,21 @@ export default function Dashboard() {
     } catch {
       /* storage blocked */
     }
+  }
+
+  function changeCosts(c: ResaleCosts) {
+    setCosts(c);
+    try {
+      localStorage.setItem(COSTS_KEY, JSON.stringify(c));
+    } catch {
+      /* storage blocked */
+    }
+  }
+
+  function go(v: View, deal: Deal | null = null) {
+    setView(v);
+    setSoldFor(deal);
+    window.scrollTo({ top: 0 });
   }
 
   const isNew = (d: Deal) => lastVisit > 0 && d.foundAt > lastVisit;
@@ -268,20 +273,16 @@ export default function Dashboard() {
   );
 
   const counts = useMemo(() => {
-    const c: Record<Tab, number> = { flips: 0, cheap: 0, lowball: 0, micro: 0, collection: 0, drops: drops.length };
-    for (const d of matches) if (!hidden.has(`${d.source}:${d.id}`) && d.ai?.verdict !== "skip") c[tabOf(d)]++;
+    const c: Record<Tab, number> = { all: 0, flips: 0, cheap: 0, lowball: 0, micro: 0, collection: 0 };
+    for (const d of matches) {
+      if (hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip") continue;
+      c[tabOf(d)]++;
+      c.all++;
+    }
     return c;
-  }, [matches, hidden, drops]);
+  }, [matches, hidden]);
 
-  /** Tabs holding deals found since your last visit (shown as a dot). */
-  const tabsWithNew = useMemo(() => {
-    const s = new Set<Tab>();
-    for (const d of matches) if (lastVisit > 0 && d.foundAt > lastVisit && !hidden.has(`${d.source}:${d.id}`) && d.ai?.verdict !== "skip") s.add(tabOf(d));
-    if (lastVisit > 0 && drops.some((e) => e.at > lastVisit)) s.add("drops");
-    return s;
-  }, [matches, hidden, lastVisit, drops]);
-
-  const inTab = useMemo(() => matches.filter((d) => tabOf(d) === tab), [matches, tab]);
+  const inTab = useMemo(() => (tab === "all" ? matches : matches.filter((d) => tabOf(d) === tab)), [matches, tab]);
   // Tucked away: deals you hid, and deals Claude reviewed as "skip".
   const isTucked = (d: Deal) => hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip";
   const hiddenInTab = inTab.filter((d) => hidden.has(`${d.source}:${d.id}`)).length;
@@ -292,15 +293,12 @@ export default function Dashboard() {
     [inTab, hidden, showHidden, sort]
   );
   const newInTab = rows.filter(isNew).length;
-  // The site is a first pass, so each tab leads with its first few; the rest is one tap away.
   const visibleRows = showAll || q ? rows : rows.slice(0, TOP_N);
 
   const lastScan = useMemo(() => {
     const t = deals.filter((d) => d.kind).map((d) => d.lastConfirmedActiveAt || d.foundAt);
     return t.length ? fmtWhen(Math.max(...t)) : null;
   }, [deals]);
-
-  const reduceMotion = useReducedMotion();
 
   const activeTab = TABS.find((t) => t.key === tab) ?? TABS[0];
 
@@ -310,224 +308,188 @@ export default function Dashboard() {
         <title>Watch Deals</title>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       </Head>
-      <div className="min-h-screen bg-background text-foreground" style={{ paddingBottom: "calc(6.5rem + env(safe-area-inset-bottom))" }}>
-        <header className="sticky top-0 z-20 border-b border-border bg-chrome backdrop-blur-md">
-          <div className="mx-auto max-w-5xl px-4 pb-3 pt-4">
-            <div className="flex items-end justify-between gap-3">
-              <div className="min-w-0">
-                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-                  Reddit · eBay{lastScan ? ` · updated ${lastScan}` : ""}
-                </p>
-                <h1 className="mt-0.5 font-serif text-[34px] leading-none tracking-tight">
-                  Watch <em className="text-brand">deals</em>
-                </h1>
-              </div>
-              <button
-                onClick={checkNow}
-                disabled={scanning}
-                className="flex flex-shrink-0 items-center gap-1.5 rounded-2xl bg-brand px-4 py-2.5 text-[13px] font-medium text-on-brand transition-colors duration-150 hover:bg-brand-hover disabled:opacity-60"
-              >
-                <span className={scanning ? "inline-block animate-spin" : ""} aria-hidden>
-                  ↻
-                </span>
-                {scanning ? "Checking…" : "Check now"}
-              </button>
-            </div>
-
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search watch, reference or seller"
-              aria-label="Search deals"
-              className="mt-3 w-full rounded-2xl border border-border bg-card px-4 py-2.5 text-[14px] outline-none placeholder:text-muted focus:border-brand"
-            />
-            {scanNote && <p className="mt-2 text-[12px] leading-snug text-muted">{scanNote}</p>}
+      <div className="min-h-screen bg-background pb-[calc(5.5rem+env(safe-area-inset-bottom))] text-foreground sm:pb-12">
+        <header className="z-20 border-b border-border bg-chrome sm:sticky sm:top-0">
+          <div className="mx-auto flex h-14 max-w-6xl items-center gap-8 px-4 sm:px-6">
+            <h1 className="text-[17px] font-semibold tracking-tight">Watch Deals</h1>
+            <nav aria-label="Pages" className="hidden h-full gap-6 sm:flex">
+              {VIEWS.map((v) => (
+                <button
+                  key={v.key}
+                  onClick={() => go(v.key)}
+                  aria-current={view === v.key ? "page" : undefined}
+                  className={`h-full border-b-2 pt-0.5 text-[14px] font-medium ${view === v.key ? "border-brand text-foreground" : "border-transparent text-muted hover:text-foreground"}`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </nav>
+            <button onClick={checkNow} disabled={scanning} className={`${btn.secondary} ml-auto`}>
+              {scanning ? "Checking…" : "Check now"}
+            </button>
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl px-4 pt-5">
-          {tab !== "drops" && bannerDrops.length > 0 && (
-            <section aria-label="New drops" className="mb-5 rounded-2xl border border-brand/40 bg-card px-4 py-3">
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-brand">Drops to buy at retail</p>
-              <ul className="mt-2 space-y-1.5">
-                {bannerDrops.slice(0, 5).map((e) => (
-                  <li key={`${e.url}|${e.type}|${e.at}`} className="text-[14px] leading-snug">
-                    <a href={e.url} target="_blank" rel="noreferrer" className="text-foreground underline-offset-2 hover:underline">
-                      <span className="font-medium">{e.brand}</span>
-                      {" · "}
-                      {e.type === "announcement" ? e.title : `${e.title}${e.price ? ` · $${e.price.toLocaleString()}` : ""}`}
-                    </a>
-                    <span className="ml-2 font-mono text-[11px] text-muted">
-                      {e.type === "new" ? (e.available ? "new, in stock" : "new") : e.type === "restock" ? "back in stock" : e.type === "page" ? "new release page" : "announced"} · {fmtWhen(e.at)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
+        <main className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 sm:pt-7">
+          {scanNote && <p role="status" className="mb-4 rounded-xl bg-brand-dim px-4 py-3 text-[14px]">{scanNote}</p>}
+
+          {view === "sold" && (
+            <SoldPrices
+              key={soldFor ? `${soldFor.source}:${soldFor.id}` : "any"}
+              deal={soldFor}
+              comps={comps}
+              costs={costs}
+              onCosts={changeCosts}
+              onSaved={(c) => setComps((prev) => ({ ...prev, [c.key]: c }))}
+              onDeleted={(k) => setComps((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== k)))}
+              onBack={() => go("deals")}
+            />
           )}
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-brand">{activeTab.label}</p>
-          <p className="mt-1 max-w-2xl text-[14px] leading-relaxed text-muted">{activeTab.blurb}</p>
 
-          {tab === "drops" ? (
-            <DropsPanel drops={drops} current={dropsMeta.current ?? []} checkedAt={dropsMeta.checkedAt} brands={dropsMeta.brands} />
-          ) : (
-          <>
-          <div className="mt-4 flex items-center justify-between gap-3 border-b border-border">
-            <div className="flex gap-5" role="group" aria-label="Sort">
-              {(["newest", "best"] as Sort[]).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => pickSort(s)}
-                  aria-pressed={sort === s}
-                  className={`-mb-px border-b-2 pb-2 text-[14px] transition-colors duration-150 ${
-                    sort === s ? "border-brand font-medium text-foreground" : "border-transparent text-muted hover:text-foreground"
-                  }`}
-                >
-                  {s === "newest" ? "Newest" : "Best"}
+          {view === "drops" && <DropsPanel drops={drops} current={dropsMeta.current ?? []} checkedAt={dropsMeta.checkedAt} brands={dropsMeta.brands} />}
+
+          {view === "deals" && (
+            <>
+              {bannerDrops.length > 0 && (
+                <button onClick={() => go("drops")} className="mb-4 flex w-full items-center justify-between gap-3 rounded-xl bg-brand-dim px-4 py-3 text-left text-[14px]">
+                  <span className="min-w-0 truncate">
+                    <span className="font-medium">New to buy at retail:</span> {bannerDrops[0].brand} {bannerDrops[0].title}
+                    {bannerDrops[0].price ? `, ${fmtMoney(bannerDrops[0].price)}` : ""}
+                  </span>
+                  <span className="shrink-0 font-medium text-brand">{bannerDrops.length > 1 ? `See all ${bannerDrops.length}` : "See drops"}</span>
                 </button>
-              ))}
-            </div>
-            <p className="pb-2 font-mono text-[11px] text-muted">
-              {newInTab > 0 ? <span className="text-brand">{newInTab} new since last visit</span> : lastVisit > 0 ? "Nothing new since last visit" : ""}
-            </p>
-          </div>
+              )}
 
-          <div className="mt-5">
-            {loading ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-[420px] rounded-2xl border border-border bg-card"
-                    style={{ animation: "pulse-soft 1.6s ease-in-out infinite", animationDelay: `${i * 60}ms` }}
-                  />
+              <div className="flex gap-2">
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search watch, reference or seller"
+                  aria-label="Search deals"
+                  className={`${field} h-11`}
+                />
+                <select value={sort} onChange={(e) => pickSort(e.target.value as Sort)} aria-label="Sort deals" className="h-11 shrink-0 rounded-lg border border-border bg-card px-3 text-[14px] outline-none focus:border-brand">
+                  <option value="newest">Newest</option>
+                  <option value="best">Best first</option>
+                </select>
+              </div>
+
+              <div role="group" aria-label="Filter deals" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+                {TABS.map((t) => (
+                  <button
+                    key={t.key}
+                    onClick={() => pickTab(t.key)}
+                    aria-pressed={tab === t.key}
+                    className={`h-9 shrink-0 rounded-lg border px-3 text-[14px] font-medium transition-colors duration-150 ${
+                      tab === t.key ? "border-brand bg-brand-dim text-brand" : "border-border bg-card text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {t.label} <span className="font-normal tabular-nums">{loading ? "" : counts[t.key]}</span>
+                  </button>
                 ))}
               </div>
-            ) : error ? (
-              <Empty title="Couldn't load deals" note={error} />
-            ) : rows.length === 0 ? (
-              <Empty
-                title={q ? "Nothing matches that search" : "Nothing here right now"}
-                note={
-                  q
-                    ? "Try a brand, a reference number, or a seller's username."
-                    : "Tap “Check now” to pull the latest posts. The site also checks on its own once a day."
-                }
-              />
-            ) : (
-              <motion.div
-                key={`${tab}:${sort}`}
-                initial="hidden"
-                animate="show"
-                variants={{ hidden: {}, show: { transition: { staggerChildren: reduceMotion ? 0 : 0.06 } } }}
-                className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3"
-              >
-                {visibleRows.map((d) => (
-                  <DealRow
-                    key={`${d.source}:${d.id}`}
-                    deal={d}
-                    hidden={hidden.has(`${d.source}:${d.id}`)}
-                    onToggleHide={() => toggleHide(d)}
-                    onMarkSold={() => markSold(d)}
-                    comp={comps[compKey(d)]}
-                    onCompSaved={(c) => setComps((prev) => ({ ...prev, [c.key]: c }))}
-                    isNew={isNew(d)}
+              <p className="mt-3 text-[14px] text-muted">
+                {activeTab.blurb}
+                {newInTab > 0 && <span className="text-brand"> {newInTab} new since your last visit.</span>}
+                {lastScan && ` Updated ${lastScan}.`}
+              </p>
+
+              <div className="mt-4">
+                {loading ? (
+                  <div className="divide-y divide-border rounded-xl border border-border bg-card" aria-label="Loading deals">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <div key={i} className="flex gap-4 p-5" style={{ animation: "pulse-soft 1.6s ease-in-out infinite" }}>
+                        <div className="h-28 w-28 rounded-lg bg-card-hover" />
+                        <div className="flex-1 space-y-2.5 pt-1">
+                          <div className="h-4 w-2/3 rounded bg-card-hover" />
+                          <div className="h-3 w-1/3 rounded bg-card-hover" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : error ? (
+                  <Empty title="Couldn't load deals" note={error} />
+                ) : rows.length === 0 ? (
+                  <Empty
+                    title={q ? "Nothing matches that search" : "Nothing here right now"}
+                    note={q ? "Try a brand, a reference number, or a seller's username." : "Use Check now to pull the latest posts, or look under All."}
                   />
-                ))}
-              </motion.div>
-            )}
-          </div>
+                ) : (
+                  <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+                    {visibleRows.map((d) => (
+                      <DealRow
+                        key={`${d.source}:${d.id}`}
+                        deal={d}
+                        hidden={hidden.has(`${d.source}:${d.id}`)}
+                        onToggleHide={() => toggleHide(d)}
+                        onMarkSold={() => markSold(d)}
+                        comp={findComp(d, comps)}
+                        costs={costs}
+                        onSoldPrices={() => go("sold", d)}
+                        isNew={isNew(d)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
 
-          {!loading && !error && visibleRows.length < rows.length && (
-            <button
-              onClick={() => setShowAll(true)}
-              className="mx-auto mt-5 block w-full max-w-sm rounded-2xl border border-brand/40 py-2.5 text-[13px] font-medium text-brand transition-colors duration-150 hover:bg-brand-dim"
-            >
-              Show {rows.length - visibleRows.length} more
-            </button>
-          )}
+              {!loading && !error && (
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {visibleRows.length < rows.length && (
+                    <button onClick={() => setShowAll(true)} className={btn.secondary}>Show {rows.length - visibleRows.length} more</button>
+                  )}
+                  {hiddenInTab + skippedInTab > 0 && (
+                    <button onClick={() => setShowHidden((v) => !v)} className={btn.quiet}>
+                      {showHidden ? "Put them away again" : `Show ${[hiddenInTab && `${hiddenInTab} you hid`, skippedInTab && `${skippedInTab} Claude skipped`].filter(Boolean).join(" and ")}`}
+                    </button>
+                  )}
+                </div>
+              )}
 
-          {!loading && !error && hiddenInTab + skippedInTab > 0 && (
-            <button
-              onClick={() => setShowHidden((v) => !v)}
-              className="mx-auto mt-3 block w-full max-w-sm rounded-2xl py-2 text-[13px] text-muted transition-colors duration-150 hover:bg-brand-dim hover:text-foreground"
-            >
-              {showHidden
-                ? "Tuck them away again"
-                : `Show ${[hiddenInTab && `${hiddenInTab} you hid`, skippedInTab && `${skippedInTab} Claude skipped`].filter(Boolean).join(" + ")}`}
-            </button>
+              <p className="mt-8 max-w-2xl text-[13px] leading-relaxed text-muted">
+                Estimated resale is 93% of what other sellers ask, so check sold prices before you buy. Open the post first too, since it may already be gone.
+              </p>
+            </>
           )}
-          </>
-          )}
-
-          <p className="mt-8 max-w-2xl text-[12px] leading-relaxed text-muted">
-            For research only: nothing is bought or messaged for you. Resale estimates are 93% of what other sellers ask on
-            WatchRecon (Reddit, WUS and more). Reddit posts are re-checked for sold or deleted every 30 minutes when the
-            checker is on; still, open the post before messaging.
-          </p>
         </main>
 
-        <nav
-          aria-label="Deal type"
-          className="fixed inset-x-0 bottom-0 z-30 px-3"
-          style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}
-        >
-          <div className="mx-auto grid max-w-lg grid-cols-6 gap-1 rounded-2xl border border-border bg-chrome p-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.25)] backdrop-blur-md">
-            {TABS.map((t) => {
-              const active = tab === t.key;
-              return (
-                <button
-                  key={t.key}
-                  onClick={() => pickTab(t.key)}
-                  aria-current={active ? "page" : undefined}
-                  className={`relative flex flex-col items-center gap-0.5 rounded-xl py-1.5 transition-colors duration-150 ${
-                    active ? "bg-brand-dim text-brand" : "text-muted hover:bg-brand-dim hover:text-foreground"
-                  }`}
-                >
-                  <TabIcon tab={t.key} />
-                  <span className="text-[10.5px] font-medium leading-none">{t.label}</span>
-                  <span className="font-mono text-[10px] leading-none tabular-nums opacity-80">{counts[t.key]}</span>
-                  {tabsWithNew.has(t.key) && (
-                    <span className="absolute right-2 top-1.5 h-1.5 w-1.5 rounded-full bg-brand" aria-label="has new deals" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+        <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-border bg-chrome pb-[env(safe-area-inset-bottom)] sm:hidden">
+          {VIEWS.map((v) => (
+            <button
+              key={v.key}
+              onClick={() => go(v.key)}
+              aria-current={view === v.key ? "page" : undefined}
+              className={`flex h-16 flex-col items-center justify-center gap-1 text-[12px] font-medium ${view === v.key ? "text-brand" : "text-muted"}`}
+            >
+              <ViewIcon view={v.key} />
+              {v.label}
+            </button>
+          ))}
         </nav>
       </div>
     </>
   );
 }
 
-/** Small line icons for the bottom tab bar. */
-function TabIcon({ tab }: { tab: Tab }) {
-  const paths: Record<Tab, React.ReactNode> = {
-    flips: <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
-    cheap: <path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8zM7.5 7.5h.01" />,
-    lowball: <path d="M12 5v14M5 12l7 7 7-7" />,
-    micro: <path d="M12 3l2.6 5.6L20 9.3l-4 4 1 5.7-5-2.8-5 2.8 1-5.7-4-4 5.4-.7z" />,
-    collection: (
-      <>
-        <circle cx="12" cy="12" r="6" />
-        <path d="M12 9v3l2 1.5M9 3h6M9 21h6" />
-      </>
-    ),
+function ViewIcon({ view }: { view: View }) {
+  const paths: Record<View, React.ReactNode> = {
+    deals: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />,
+    sold: <path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8zM7.5 7.5h.01" />,
     drops: <path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 003.4 0" />,
   };
   return (
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      {paths[tab]}
+    <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {paths[view]}
     </svg>
   );
 }
 
 function Empty({ title, note }: { title: string; note: string }) {
   return (
-    <div className="flex flex-col items-center gap-2.5 rounded-2xl border border-border bg-card px-6 py-16 text-center">
-      <div className="mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-brand-dim text-2xl shadow-[0_0_0_10px_var(--brand-dim)]">⌚</div>
-      <h2 className="font-serif text-2xl">{title}</h2>
-      <p className="max-w-sm text-[14px] text-muted">{note}</p>
+    <div className="rounded-xl border border-border bg-card px-6 py-14 text-center">
+      <h2 className="text-[17px] font-semibold">{title}</h2>
+      <p className="mx-auto mt-1 max-w-sm text-[14px] text-muted">{note}</p>
     </div>
   );
 }

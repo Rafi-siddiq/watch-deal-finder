@@ -1,0 +1,22 @@
+/** Shared button and link styles, so every control on the site matches. */
+const base = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[14px] font-medium transition-colors duration-150 disabled:opacity-45";
+
+export const btn = {
+  primary: `${base} bg-brand text-on-brand hover:bg-brand-hover`,
+  secondary: `${base} border border-border bg-card text-foreground hover:bg-card-hover`,
+  quiet: `${base} text-muted hover:bg-card-hover hover:text-foreground`,
+};
+
+export const field = "w-full rounded-lg border border-border bg-card px-3 text-[15px] outline-none placeholder:text-muted focus:border-brand";
+
+/** Link that opens in a new tab. */
+export function LinkOut({ href, kind = "secondary", className = "", children }: { href: string; kind?: keyof typeof btn; className?: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={`${btn[kind]} ${className}`}>
+      {children}
+      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M7 17L17 7M9 7h8v8" />
+      </svg>
+    </a>
+  );
+}

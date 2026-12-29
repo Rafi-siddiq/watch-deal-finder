@@ -1,88 +1,52 @@
 import { useState } from "react";
-import { motion, type Variants } from "framer-motion";
 import type { AiReview, Deal } from "@/lib/types";
 import type { SavedComp } from "@/lib/comps/types";
-import { soldSearchUrl } from "@/lib/comps/key";
-import CompsPanel, { CompSummary } from "@/components/CompsPanel";
+import { compFlags } from "@/lib/comps/stats";
+import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, postedAgo, sellsFast, recentlyVerified } from "@/components/dealUtils";
+import { btn, LinkOut } from "@/components/ui";
 
-const EASE = [0.16, 1, 0.3, 1] as const;
-
-/** Card entrance; the list staggers these (0.06s apart). */
-export const cardVariants: Variants = {
-  hidden: { opacity: 0, y: 12 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: EASE } },
-};
-
-/** Listing photo, full width, with a watch-glyph fallback (missing / broken image). */
+/** Listing photo with a plain fallback (missing / broken image). */
 function Photo({ url }: { url?: string }) {
   const [broken, setBroken] = useState(false);
+  const size = "h-24 w-24 rounded-lg bg-card-hover sm:h-28 sm:w-28";
   if (!url || broken) {
-    return <div className="flex aspect-[16/9] w-full items-center justify-center bg-card-hover text-4xl text-muted/40">⌚</div>;
+    return (
+      <div className={`${size} flex items-center justify-center text-muted`}>
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <circle cx="12" cy="12" r="6" />
+          <path d="M12 9v3l2 1.5M9.5 6.5L10 3h4l.5 3.5M9.5 17.5L10 21h4l.5-3.5" />
+        </svg>
+      </div>
+    );
   }
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} className="aspect-[16/9] w-full object-cover" />;
+  return <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} className={`${size} object-cover`} />;
 }
 
-/** Small "opens elsewhere" arrow (a drawn icon, so phones don't swap in an emoji). */
-function ArrowOut() {
-  return (
-    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="ml-1.5" aria-hidden>
-      <path d="M7 17L17 7M9 7h8v8" />
-    </svg>
-  );
-}
+type Figure = { label: string; value: string; tone?: string };
 
-function Pill({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] backdrop-blur ${className}`}>
-      {children}
-    </span>
-  );
-}
-
-function Stat({ label, value, tone = "text-foreground" }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="min-w-0">
-      <div className={`font-mono text-[18px] font-semibold tabular-nums ${tone}`}>{value}</div>
-      <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">{label}</div>
-    </div>
-  );
-}
-
-/** The headline numbers, phrased per deal type the way you'd act on them. */
-function Numbers({ d }: { d: Deal }) {
+/** The three numbers to act on. Saved sold prices win over the scanner's own estimate. */
+function figures(d: Deal, comp: SavedComp | undefined, costs: ResaleCosts): Figure[] {
+  const ask = { label: "Asking", value: fmtMoney(d.price) };
+  if (comp) {
+    const limit = maxPay(comp.median, costs);
+    return [ask, { label: "Sold for", value: fmtMoney(comp.median) }, { label: "Pay at most", value: fmtMoney(limit), tone: d.price <= limit ? "text-success" : "text-warning" }];
+  }
   // Lowballs, and cheap/micro deals whose value is in an offer below the ask.
   if ((d.kind === "lowball" || d.kind === "micro" || d.kind === "cheap") && d.maxOffer && d.maxOffer >= 0.5 * d.price && d.maxOffer < d.price) {
-    return (
-      <div className="grid grid-cols-3 gap-3">
-        <Stat label="Offer up to" value={fmtMoney(d.maxOffer)} tone="text-brand" />
-        <Stat label="Asking" value={fmtMoney(d.price)} />
-        <Stat label="Sells for ~" value={fmtMoney(d.median)} tone="text-muted" />
-      </div>
-    );
+    return [ask, { label: "Est. resale", value: fmtMoney(d.median) }, { label: "Offer up to", value: fmtMoney(d.maxOffer), tone: "text-brand" }];
   }
   if (d.kind === "collection" || d.kind === "micro") {
-    return (
-      <div className="grid grid-cols-3 gap-3">
-        <Stat label="Asking" value={fmtMoney(d.price)} />
-        <Stat label="Under market" value={`${Math.round(d.discount * 100)}%`} tone="text-success" />
-        <Stat label="Others ask ~" value={fmtMoney(d.median)} tone="text-muted" />
-      </div>
-    );
+    return [ask, { label: "Others ask", value: fmtMoney(d.median) }, { label: "Under market", value: `${Math.round(d.discount * 100)}%`, tone: "text-success" }];
   }
-  return (
-    <div className="grid grid-cols-3 gap-3">
-      <Stat label="Asking" value={fmtMoney(d.price)} />
-      <Stat label="Sells for ~" value={fmtMoney(d.median)} tone="text-muted" />
-      <Stat label="Est. profit" value={fmtMoney(d.estimatedNetProfit)} tone={d.estimatedNetProfit > 0 ? "text-success" : "text-muted"} />
-    </div>
-  );
+  return [ask, { label: "Est. resale", value: fmtMoney(d.median) }, { label: "Est. profit", value: fmtMoney(d.estimatedNetProfit), tone: d.estimatedNetProfit > 0 ? "text-success" : "text-muted" }];
 }
 
-/** "Listed 42 days · reposted 14× · first asked $4,500" — the repost-proof age story. */
+/** "listed 42 days, reposted 14×, first asked $4,500" — the repost-proof age story. */
 function ageLine(d: Deal): string {
-  const parts = [`Listed ${d.daysListed === 0 ? "today" : `${d.daysListed} day${d.daysListed === 1 ? "" : "s"}`}`];
+  const parts: string[] = [];
+  if (d.daysListed > 0) parts.push(`listed ${d.daysListed} day${d.daysListed === 1 ? "" : "s"}`);
   if (d.reposts) parts.push(`reposted ${d.reposts}×`);
   if (d.firstPrice && d.firstPrice > d.price) parts.push(`first asked ${fmtMoney(d.firstPrice)}`);
   if (d.caseMm) parts.push(`${d.caseMm}mm`);
@@ -91,7 +55,7 @@ function ageLine(d: Deal): string {
     else if (d.shippingIncluded === 0) parts.push("free shipping");
     if (d.country && d.country !== "US") parts.push(`ships from ${d.country}`);
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 /** When it went up: "posted 3h ago", "reposted 3h ago" (an old listing bumped), "listed 2h ago" (eBay). */
@@ -102,10 +66,10 @@ function whenLabel(d: Deal): string {
   return `found ${fmtWhen(d.foundAt)}`;
 }
 
-const VERDICT: Record<AiReview["verdict"], { label: string; pill: string; box: string }> = {
-  keep: { label: "Worth a look", pill: "bg-success/90 text-white shadow-[0_0_12px_rgba(16,185,129,0.45)]", box: "border-success" },
-  caution: { label: "Check first", pill: "bg-warning/90 text-[#1a1a1a] shadow-[0_0_12px_rgba(245,158,11,0.45)]", box: "border-warning" },
-  skip: { label: "Skip", pill: "bg-danger/90 text-white", box: "border-danger" },
+const VERDICT: Record<AiReview["verdict"], { label: string; tone: string }> = {
+  keep: { label: "Worth a look", tone: "text-success" },
+  caution: { label: "Check first", tone: "text-warning" },
+  skip: { label: "Skip", tone: "text-danger" },
 };
 
 function Seller({ d }: { d: Deal }) {
@@ -134,49 +98,25 @@ function Seller({ d }: { d: Deal }) {
   );
 }
 
-function ActionLink({ href, children, primary = false }: { href: string; children: React.ReactNode; primary?: boolean }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`flex items-center justify-center rounded-2xl px-4 py-2.5 text-[13px] font-medium transition-colors duration-150 ${
-        primary ? "flex-1 bg-brand text-on-brand hover:bg-brand-hover" : "border border-border text-foreground hover:bg-brand-dim"
-      }`}
-    >
-      {children}
-    </a>
-  );
-}
-
-function GhostButton({ onClick, children, pressed }: { onClick: () => void; children: React.ReactNode; pressed?: boolean }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-pressed={pressed}
-      className="rounded-2xl border border-border px-3.5 py-2.5 text-[13px] text-muted transition-colors duration-150 hover:bg-brand-dim hover:text-foreground"
-    >
-      {children}
-    </button>
-  );
-}
-
 export default function DealRow({
   deal: d,
   hidden,
   onToggleHide,
   onMarkSold,
   comp,
-  onCompSaved,
+  costs,
+  onSoldPrices,
   isNew = false,
 }: {
   deal: Deal;
   hidden: boolean;
   onToggleHide: () => void;
   onMarkSold: () => void;
-  /** Saved sold-price comp for this reference, if any. */
+  /** Saved sold prices for this reference, if any. */
   comp?: SavedComp;
-  onCompSaved: (c: SavedComp) => void;
+  costs: ResaleCosts;
+  /** Opens the Sold prices page for this deal. */
+  onSoldPrices: () => void;
   /** Found since your last visit. */
   isNew?: boolean;
 }) {
@@ -186,9 +126,9 @@ export default function DealRow({
   const message = draftOfferMessage(d, offer);
   const flags = d.flags ?? [];
   const quiet = maybeSold(d);
-  const source = d.source === "ebay" ? "eBay" : d.sub === "watch_swap" ? "r/watch_swap" : "r/WE";
+  const source = d.source === "ebay" ? "eBay" : d.sub === "watch_swap" ? "r/watch_swap" : "r/Watchexchange";
   const verdict = d.ai ? VERDICT[d.ai.verdict] : null;
-  const verified = recentlyVerified(d);
+  const compWarnings = comp ? compFlags(comp) : [];
 
   const copy = async () => {
     try {
@@ -201,147 +141,129 @@ export default function DealRow({
   };
 
   return (
-    <motion.article
-      variants={cardVariants}
-      layout="position"
-      className={`overflow-hidden rounded-2xl border border-border bg-card transition-colors duration-150 ${hidden || quiet ? "opacity-60" : ""}`}
-    >
-      <a href={d.url} target="_blank" rel="noopener noreferrer" className="relative block">
-        <Photo url={d.imageUrl} />
-        <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-          <div className="flex flex-wrap gap-1.5">
-            {isNew && <Pill className="bg-brand text-on-brand">New</Pill>}
-            <Pill className="bg-black/55 text-white">{source}</Pill>
+    <li className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 p-4 sm:grid-rows-[auto_1fr] sm:gap-x-5 sm:p-5 ${hidden || quiet ? "opacity-65" : ""}`}>
+        <a href={d.url} target="_blank" rel="noopener noreferrer" className="sm:row-span-2" tabIndex={-1} aria-hidden>
+          <Photo url={d.imageUrl} />
+        </a>
+        <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:justify-between lg:gap-6">
+          <div className="min-w-0">
+            <h3 className="line-clamp-3 text-[15px] font-medium leading-snug sm:line-clamp-2">
+              {isNew && <span className="mr-1.5 rounded bg-brand px-1.5 py-0.5 align-[1px] text-[12px] text-on-brand">New</span>}
+              <a href={d.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{d.title}</a>
+            </h3>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted">
+              {source}, {whenLabel(d)}
+              {recentlyVerified(d) && <span className="text-success">, still up</span>}
+              {!d.withinBudget && <span className="text-warning">, over budget</span>}
+              {ageLine(d) && <span className="hidden sm:inline">, {ageLine(d)}</span>}
+            </p>
           </div>
-          {verdict && <Pill className={verdict.pill}>{verdict.label}</Pill>}
+          <Figures items={figures(d, comp, costs)} className="hidden sm:grid" />
         </div>
-      </a>
+      <div className="col-span-2 sm:col-span-1 sm:col-start-2">
+      <Figures items={figures(d, comp, costs)} className="mt-3 sm:hidden" />
 
-      <div className="p-4">
-        <h3 className="line-clamp-2 text-[15px] font-medium leading-snug">{d.title}</h3>
-        <p className="mt-1 font-mono text-[11px] text-muted">
-          {whenLabel(d)}
-          {verified && <span className="text-success"> · ✓ still up</span>}
-          {!d.withinBudget && <span className="text-warning"> · over budget</span>}
+      {comp && (
+        <p className="mt-3 text-[13px] text-muted">
+          From {comp.n} sale{comp.n === 1 ? "" : "s"} you saved for {comp.label}, {fmtMoney(comp.low)} to {fmtMoney(comp.high)}.
+          {compWarnings.length > 0 && <span className="text-warning"> {compWarnings.join(". ")}.</span>}
         </p>
-
-        <div className="mt-4">
-          <Numbers d={d} />
-        </div>
-
-        {comp && (
-          <div className="mt-3">
-            <CompSummary deal={d} comp={comp} />
-          </div>
-        )}
-
-        <p className="mt-3 text-[13px] leading-relaxed text-muted">
-          {ageLine(d)}
-          <br />
-          <Seller d={d} />
+      )}
+      {d.ai?.note && (
+        <p className="mt-3 max-w-3xl text-[14px] leading-snug">
+          {verdict && <span className={`font-medium ${verdict.tone}`}>{verdict.label}: </span>}
+          {d.ai.note}
         </p>
+      )}
+      {flags.map((f) => (
+        <p key={f} className="mt-2 text-[14px] leading-snug text-warning">{f}</p>
+      ))}
+      {quiet && (
+        <p className="mt-2 text-[14px] leading-snug text-muted">
+          {sellsFast(d)
+            ? `Posted ${postedAgo(d)}. Underpriced flips usually sell within hours, so it may be gone.`
+            : `Not bumped since ${postedAgo(d)}. It may have sold or been deleted.`}
+        </p>
+      )}
 
-        {d.ai && (d.ai.note || d.ai.issues.length > 0) && (
-          <div className={`mt-3 border-l-2 pl-3 ${verdict?.box ?? "border-border"}`}>
-            {d.ai.note && <p className="text-[13.5px] leading-snug">{d.ai.note}</p>}
-            {d.ai.issues.slice(0, 2).map((i) => (
-              <p key={i} className="mt-1 text-[12.5px] leading-snug text-muted">• {i}</p>
-            ))}
-          </div>
-        )}
-
-        {flags.length > 0 && (
-          <div className="mt-3 rounded-xl bg-warning/10 px-3 py-2">
-            {flags.map((f) => (
-              <p key={f} className="text-[12.5px] leading-snug text-warning">⚠ {f}</p>
-            ))}
-          </div>
-        )}
-
-        {quiet && (
-          <p className="mt-3 rounded-xl bg-card-hover px-3 py-2 text-[12.5px] leading-snug text-muted">
-            {sellsFast(d)
-              ? `Posted ${postedAgo(d)}. Underpriced flips usually sell within hours, so it may be gone.`
-              : `Not bumped since ${postedAgo(d)}. It may have sold or been deleted.`}{" "}
-            Check the post first.
-          </p>
-        )}
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          <ActionLink href={d.url} primary>
-            Open {d.source === "ebay" ? "listing" : "post"} <ArrowOut />
-          </ActionLink>
-          {d.uslUrl && <ActionLink href={d.uslUrl}>Scam check</ActionLink>}
-          <ActionLink href={soldSearchUrl(d)}>Check sold prices</ActionLink>
-          <GhostButton onClick={() => setOpen((v) => !v)} pressed={open}>
-            {open ? "Close" : "More"}
-          </GhostButton>
-        </div>
-
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            transition={{ duration: 0.2, ease: EASE }}
-            className="overflow-hidden"
-          >
-            <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4">
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">Offer</p>
-              <p className="text-[13px]">
-                Suggested <span className="font-mono font-semibold tabular-nums text-brand">{fmtMoney(offer)}</span>{" "}
-                <span className="text-muted">({basis})</span>
-              </p>
-              <div className="rounded-xl bg-background p-3 text-[13px] leading-relaxed text-muted">{message}</div>
-              <button
-                onClick={copy}
-                className="rounded-2xl border border-brand/40 px-4 py-2.5 text-[13px] font-medium text-brand transition-colors duration-150 hover:bg-brand-dim"
-              >
-                {copied ? "Copied ✓" : "Copy offer message"}
-              </button>
-
-              <CompsPanel deal={d} comp={comp} onSaved={onCompSaved} />
-
-              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12.5px]">
-                {d.compBasis && (
-                  <>
-                    <dt className="text-muted">Comparison</dt>
-                    <dd>{d.compBasis}</dd>
-                  </>
-                )}
-                {d.refNumber && (
-                  <>
-                    <dt className="text-muted">Reference</dt>
-                    <dd className="font-mono">{d.refNumber}</dd>
-                  </>
-                )}
-                {d.seller && d.sellerSinceDays !== undefined && (
-                  <>
-                    <dt className="text-muted">Seller</dt>
-                    <dd>posting for {d.sellerSinceDays} days</dd>
-                  </>
-                )}
-                {d.ai && d.ai.issues.length > 2 && (
-                  <>
-                    <dt className="text-muted">Also</dt>
-                    <dd>{d.ai.issues.slice(2).join(" · ")}</dd>
-                  </>
-                )}
-              </dl>
-
-              <p className="text-[12px] leading-relaxed text-muted">
-                {d.source === "ebay"
-                  ? "Before buying: check the photos and item specifics (Type: Wristwatch, size, condition), the return policy, and eBay's Authenticity Guarantee."
-                  : "Before paying: check the scam list, confirm the post is still open, ask for a timestamp photo, and pay with PayPal Goods & Services only."}
-              </p>
-
-              <div className="flex gap-2">
-                <GhostButton onClick={onToggleHide}>{hidden ? "Unhide" : "Hide"}</GhostButton>
-                <GhostButton onClick={onMarkSold}>Mark sold</GhostButton>
-              </div>
-            </div>
-          </motion.div>
-        )}
+      <div className="mt-3.5 flex flex-wrap gap-2">
+        <LinkOut href={d.url} kind="primary">{d.source === "ebay" ? "Listing" : "Post"}</LinkOut>
+        <button onClick={onSoldPrices} className={btn.secondary}>{comp ? "Update sold prices" : "Check sold prices"}</button>
+        {d.uslUrl && <LinkOut href={d.uslUrl}>Scam check</LinkOut>}
+        <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className={btn.quiet}>{open ? "Less" : "More"}</button>
       </div>
-    </motion.article>
+
+      {open && (
+        <div className="mt-4 grid gap-5 border-t border-border pt-4 text-[14px] lg:grid-cols-2">
+          <div>
+            <p>
+              Suggested offer <span className="font-semibold tabular-nums">{fmtMoney(offer)}</span> <span className="text-muted">({basis})</span>
+            </p>
+            <p className="mt-2 rounded-lg bg-background p-3 leading-relaxed">{message}</p>
+            <button onClick={copy} className={`${btn.secondary} mt-2`}>{copied ? "Copied" : "Copy message"}</button>
+          </div>
+          <div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+              {d.seller && (
+                <>
+                  <dt className="text-muted">Seller</dt>
+                  <dd>
+                    <Seller d={d} />
+                    {d.sellerSinceDays !== undefined && <span className="text-muted">, posting for {d.sellerSinceDays} days</span>}
+                  </dd>
+                </>
+              )}
+              {ageLine(d) && (
+                <>
+                  <dt className="text-muted sm:hidden">Listing</dt>
+                  <dd className="sm:hidden">{ageLine(d)}</dd>
+                </>
+              )}
+              {d.refNumber && (
+                <>
+                  <dt className="text-muted">Reference</dt>
+                  <dd>{d.refNumber}</dd>
+                </>
+              )}
+              {d.compBasis && (
+                <>
+                  <dt className="text-muted">Estimate from</dt>
+                  <dd>{d.compBasis}</dd>
+                </>
+              )}
+              {d.ai && d.ai.issues.length > 0 && (
+                <>
+                  <dt className="text-muted">Watch for</dt>
+                  <dd>{d.ai.issues.join("; ")}</dd>
+                </>
+              )}
+            </dl>
+            <p className="mt-3 text-[13px] leading-relaxed text-muted">
+              {d.source === "ebay"
+                ? "Before buying, check the photos and item specifics, the return policy, and eBay's Authenticity Guarantee."
+                : "Before paying, check the scam list, confirm the post is still open, ask for a timestamp photo, and pay with PayPal Goods & Services only."}
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button onClick={onToggleHide} className={btn.secondary}>{hidden ? "Unhide" : "Hide"}</button>
+              <button onClick={onMarkSold} className={btn.secondary}>Mark sold</button>
+            </div>
+          </div>
+        </div>
+      )}
+      </div>
+    </li>
+  );
+}
+
+function Figures({ items, className }: { items: Figure[]; className: string }) {
+  return (
+    <dl className={`grid shrink-0 grid-cols-3 gap-3 sm:w-[330px] ${className}`}>
+      {items.map((f) => (
+        <div key={f.label} className="flex flex-col-reverse justify-end lg:text-right">
+          <dt className="text-[13px] text-muted">{f.label}</dt>
+          <dd className={`text-[19px] font-semibold leading-tight tabular-nums tracking-tight ${f.tone ?? ""}`}>{f.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

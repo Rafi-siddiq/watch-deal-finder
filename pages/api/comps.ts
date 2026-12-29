@@ -1,14 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { compsDelete, compsLoadAll, compsSave } from "@/lib/redis";
-import { parseSoldPaste } from "@/lib/comps/parse";
 import { summarize } from "@/lib/comps/stats";
 import type { CompSample, SavedComp } from "@/lib/comps/types";
 
 /**
  * Sold-price comps, entered by hand (paste from eBay's sold results). PIN-gated by proxy.ts.
  *   GET                                   -> { comps: Record<key, SavedComp> }
- *   POST { action:"parse", text, ref? }   -> { candidates }   (nothing is saved)
- *   POST { action:"save", key, label, samples:[{title?,price,soldDate?}] } -> { comp }
+ *   POST { action:"save", key, label, samples:[{price,qty?,soldDate?}] } -> { comp }
  *   POST { action:"delete", key }
  * Only numbers and dates are stored: no seller names, item links or photos.
  */
@@ -25,12 +23,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
 
-    if (body.action === "parse") {
-      const text = typeof body.text === "string" ? body.text.slice(0, 200_000) : "";
-      const ref = typeof body.ref === "string" ? body.ref : undefined;
-      return res.status(200).json({ ok: true, candidates: parseSoldPaste(text, { ref }) });
-    }
-
     const key = typeof body.key === "string" ? body.key.slice(0, 120) : "";
     if (!key) return res.status(400).json({ ok: false, error: "key required" });
 
@@ -43,9 +35,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const label = typeof body.label === "string" ? body.label.slice(0, 120) : key;
       const samples: CompSample[] = (Array.isArray(body.samples) ? body.samples : [])
         .slice(0, 500)
-        .map((s: { title?: unknown; price?: unknown; soldDate?: unknown }) => ({
+        .map((s: { price?: unknown; qty?: unknown; soldDate?: unknown }) => ({
           title: "",
           price: Number(s?.price),
+          qty: Math.max(1, Math.floor(Number(s?.qty)) || 1),
           soldDate: typeof s?.soldDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.soldDate) ? s.soldDate : undefined,
         }))
         .filter((s) => Number.isFinite(s.price) && s.price > 0);

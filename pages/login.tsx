@@ -34,33 +34,32 @@ export default function Login() {
   return (
     <>
       <Head>
-        <title>Sign in · Watch Deal Finder</title>
+        <title>Sign in · Watch Deals</title>
       </Head>
       <main className="flex min-h-screen items-center justify-center bg-background px-4">
         <form
           onSubmit={submit}
-          className="w-full max-w-sm rounded-2xl border border-border bg-card p-7"
+          className="w-full max-w-sm rounded-xl border border-border bg-card p-6"
         >
-          <p className="mb-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted">
-            Watch Deal Finder
-          </p>
-          <h1 className="mb-7 font-serif text-[34px] leading-none tracking-tight">
-            Enter your <em className="text-brand">PIN</em>
-          </h1>
+          <h1 className="text-[22px] font-semibold tracking-tight">Watch Deals</h1>
+          <label htmlFor="pin" className="mb-2 mt-5 block text-[14px] text-muted">
+            Enter your PIN
+          </label>
           <input
+            id="pin"
             type="password"
             inputMode="numeric"
             autoFocus
             value={pin}
             onChange={(e) => setPin(e.target.value)}
             placeholder="••••"
-            className="mb-3 w-full rounded-2xl border border-border bg-background px-4 py-3 font-mono text-base tabular-nums text-foreground outline-none focus:border-brand"
+            className="mb-3 w-full rounded-lg border border-border bg-background px-4 py-3 text-base tabular-nums text-foreground outline-none focus:border-brand"
           />
           {error && <p className="mb-3 text-sm text-danger">{error}</p>}
           <button
             type="submit"
             disabled={busy || !pin}
-            className="w-full rounded-2xl bg-brand px-4 py-3 font-medium text-on-brand transition-colors duration-150 hover:bg-brand-hover disabled:opacity-50"
+            className="w-full rounded-lg bg-brand px-4 py-3 font-medium text-on-brand transition-colors duration-150 hover:bg-brand-hover disabled:opacity-50"
           >
             {busy ? "Checking…" : "Unlock"}
           </button>
