@@ -2,22 +2,54 @@ import type { SavedComp } from "./types";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "");
 
+/** Letters before a hyphen and number that are not a reference: "ETA-2824", "WR-100M", "mid-1960". */
+const NOT_REF = /^(?:eta|cal|sn|no|wr|mid|pre|late|circa|size|approx)-|^fc-\d{3}$|^(?:cal|eta)\d|^\d+(?:m|mm|ft|k|hz)$/;
+
+const REFS = new RegExp(
+  [
+    "l\\d\\.\\d{3}\\.\\d\\.\\d{2}\\.\\d", // Longines L2.385.4.76.6
+    "[tmc]\\d{3}\\.\\d{3}(?:\\.\\d{2}\\.\\d{3}\\.\\d{2})?", // Tissot T137.407.11.041.00, Mido, Certina
+    "fc-\\d{3}[a-z0-9]{2,12}", // Frederique Constant FC-303NB5B6
+    "r[aekn]-[a-z]{2}\\d[a-z0-9]{4}", // Orient RK-AV0B03B
+    "[a-z]{2,3}-[a-z]{0,2}\\d{3,5}[a-z]{0,2}", // Casio GMW-B5000D
+    "\\d{3}\\.\\d{4}", // Rado 633.3649
+    "\\d{3,4}(?:\\.\\d{2,3}){1,5}", // Omega 166.010, 210.30.42.20.03.001
+    "\\d[a-z0-9]\\d{2}-\\d[a-z0-9]{3}", // Seiko 6139-6002, 7S26-03V0
+    "[a-z]{2,3}\\d{5}[a-z]\\d", // Orient SAK00002B0
+    "[a-z]{2,4}\\d{3,5}[a-z]?", // Seiko SBGX097, TAG WAY201A
+    "\\d{4,6}[a-z]{1,2}", // Rolex 126610LN
+    "\\d{5}", // Tudor 91450
+    "[hr]\\d{8}|h\\d{6}|iw\\d{6}|[a-z]\\d{5}", // Hamilton, Rado, IWC, Breitling
+  ].map((p) => `\\b(?:${p})\\b`).join("|"),
+  "gi"
+);
+
 /**
- * Reference-looking tokens in free text, lowercased: 166.010, 210.30.42.20.03.001,
- * L2.385.4.76.6, SBGX097, 126610LN, 91450, H69439931, 6139-6002. Region and catalogue
- * extras are dropped (SPB121J1 -> spb121, M79030N -> 79030n). Calibers, beat rates, depth
- * ratings, year ranges and shop stock numbers (#12345) are skipped.
+ * Reference-looking tokens in free text, lowercased and written one way, so the same watch
+ * matches however a seller typed it (RK AV0B03B -> rk-av0b03b, FC-303/310X3P5 -> fc-303310x3p5,
+ * SPB121J1 -> spb121, M79030N -> 79030n). Calibers, beat rates, depth ratings, year ranges and
+ * shop stock numbers (#12345) are skipped. A family alone (FC-303) is not a reference.
  */
 export function refTokens(text: string): string[] {
-  const t = text.replace(/\bref(?:erence)?\b\.?\s*#?/gi, " ")
+  // Oris sellers write 733 7707 4065, 7707 or 7562P; the four digits name the model.
+  if (/\boris\b/i.test(text)) {
+    const models = text.replace(/#\s?\w+/g, " ").match(/\b7\d{3}(?=[a-z]{0,2}\b)/gi);
+    if (models) return models;
+  }
+  let t = text.replace(/\bref(?:erence)?\b\.?\s*#?/gi, " ")
     .replace(/\b\d{5}\s?(?:bph|vph|a\/h)\b|\b(?:18000|19800|21600|28800|36000)\b/gi, " ")
     .replace(/#\s?\w+/g, " ")
     .replace(/\b(?:19|20)\d\d-(?:19|20)\d\d\b/g, " ")
     .replace(/\b(s[a-z]{2,3}\d{3})[jkp]\d\b/gi, "$1")
-    .replace(/\bm(\d{5}[a-z]{0,2})\b/gi, "$1");
-  const found =
-    t.match(/\bL\d\.\d{3}\.\d\.\d{2}\.\d\b|\b\d{3,4}(?:\.\d{2,3}){1,5}\b|\b[a-z]{2,4}\d{3,5}[a-z]?\b|\b\d{4,6}[a-z]{1,2}\b|\b\d{5}\b|\bh\d{8}\b|\biw\d{6}\b|\b[a-z]\d{5}\b|\b\d{4}-\d{4}\b/gi) ?? [];
-  return found.map((x) => x.toLowerCase()).filter((x) => !/^(?:cal|eta)\d/.test(x) && !/^\d+(?:m|mm|ft|k|hz)$/.test(x));
+    .replace(/\bm(\d{5}[a-z]{0,2})\b/gi, "$1")
+    .replace(/\bfc[\s-]?(\d{3})\/?([a-z0-9]*)/gi, "fc-$1$2")
+    .replace(/\b(r[aekn])[\s-]?([a-z]{2}\d[a-z0-9]{4})(?:\d{2}[a-z])?\b/gi, "$1-$2");
+  if (/\b(?:seiko|credor)\b/i.test(text)) t = t.replace(/\b(?!19|20)(\d{4}) (\d{4})\b/g, "$1-$2");
+  // TAG Heuer mixes letters into the number: CBN2A1B, SAR2A80.
+  if (/\bheuer\b/i.test(text)) t = t.replace(/\b([cws][a-z]{2}\d[a-z0-9]{2,4})\.[a-z]{2}\d{4}\b/gi, "$1");
+  const found = t.match(REFS) ?? [];
+  const tag = /\bheuer\b/i.test(text) ? t.match(/\b[cws][a-z]{2}\d[a-z]\d[a-z0-9]{1,2}\b/gi) ?? [] : [];
+  return [...tag, ...found].map((x) => x.toLowerCase()).filter((x) => !NOT_REF.test(x));
 }
 
 export function refFromText(text: string): string | undefined {
@@ -38,10 +70,23 @@ export interface CompDealInfo {
   refNumber?: string;
 }
 
+/** Words that describe any watch, so they don't help find this one. */
+const GENERIC = /^(?:the|a|an|and|with|w|in|on|for|from|by|of|to|new|used|rare|vintage|excellent|mint|near|nice|watch|watches|wristwatch|automatic|auto|quartz|manual|wind(?:ing)?|hand|mechanical|swiss|japan|jewels?|mens?|men's|ladies|womens?|women's|unisex|date|day|dial|case|box|papers?|full|set|steel|stainless|ss|black|white|blue|silver|green|gold|cream|two-tone|analog|edition|limited|special|d\d\d|\d{1,3}(?:\.\d+)?(?:mm|m|k)?|(?:19|20)\d\d)$/i;
+
+/** The model name in a title, for watches sold without a reference: "Farer Oxley GMT", "Rado Golden Horse". */
+function modelFromTitle(title: string, brand: string): string {
+  const at = title.toLowerCase().lastIndexOf(brand.toLowerCase());
+  const rest = at >= 0 ? title.slice(at + brand.length) : title;
+  return rest.split(/[\s,/|()[\]—–]+/).filter((w) => /[a-z0-9]/i.test(w) && !GENERIC.test(w)).slice(0, 3).join(" ");
+}
+
 /** What to search for this deal: brand + reference when there is one, else brand + model. */
 export function queryForDeal(d: CompDealInfo): string {
-  const ref = d.refNumber ?? refFromText(d.title)?.toUpperCase();
-  return `${d.brand} ${ref ?? d.model}`.trim();
+  const text = `${d.brand} ${d.title}`;
+  // The scanner sometimes keeps only the start of a reference (L3.782), so the title's comes first.
+  const ref = refFromText(text)?.toUpperCase() ?? d.refNumber;
+  const brand = brandIn(text) ?? d.brand;
+  return `${brand} ${ref ?? (d.model || modelFromTitle(d.title, brand))}`.trim();
 }
 
 /** The saved comp for a deal: by its own key, else any saved reference that appears in its title. */
@@ -51,6 +96,10 @@ export function findComp(d: CompDealInfo, comps: Record<string, SavedComp>): Sav
   const sameBrand = (c: SavedComp) => !brand || (brandIn(c.label) ?? brand) === brand;
   const direct = comps[keyFromQuery(queryForDeal(d))];
   if (direct && sameBrand(direct)) return direct;
+  for (const ref of refTokens(`${d.brand} ${d.title}`)) {
+    const c = comps[`ref:${slug(ref)}`];
+    if (c && sameBrand(c)) return c;
+  }
   const title = d.title.toLowerCase();
   return Object.values(comps).find((c) => {
     if (!c.key.startsWith("ref:") || !sameBrand(c)) return false;
@@ -78,9 +127,9 @@ export function brandIn(text: string): string | undefined {
 
 const enc = (q: string) => encodeURIComponent(q.trim()).replace(/%20/g, "+");
 
-/** eBay Product Research (Seller Hub), Sold tab, last 6 months. Needs the owner's own sign-in. */
+/** eBay Product Research (Seller Hub): Sold tab, pre-owned (3000), last 6 months. Needs the owner's own sign-in. */
 export function researchUrl(query: string): string {
-  return `https://www.ebay.com/sh/research?marketplace=EBAY-US&keywords=${enc(query)}&dayRange=180&categoryId=0&offset=0&limit=50&tabName=SOLD`;
+  return `https://www.ebay.com/sh/research?marketplace=EBAY-US&keywords=${enc(query)}&dayRange=180&categoryId=0&conditionId=3000&offset=0&limit=50&tabName=SOLD`;
 }
 
 /** Chrono24 listings for the watch. Sold prices there need the owner's Premium sign-in. */

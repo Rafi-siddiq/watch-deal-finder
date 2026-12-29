@@ -16,6 +16,10 @@ const WHOLE_WATCH = /\b(?:watch|wristwatch|automatic|auto|quartz|chronograph|dia
 /** Comps are for used watches; unworn ones sell higher. */
 const UNWORN = /\b(?:unworn|bnib|nos|new old stock)\b|\bnew\b(?!\s+(?:strap|band|battery|crystal|bracelet))/i;
 
+/** One eBay listing that sold this many is a dealer's new stock, not a used watch. */
+const DEALER_QTY = 3;
+const DEALER = "from one listing, so new from a dealer";
+
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH_DATE = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i;
 const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/;
@@ -42,9 +46,9 @@ function sale(title: string, item: number, shipping: number | undefined, soldDat
   return { title, price: cents(item + (shipping ?? 0)), shipping: shipping || undefined, qty, soldDate, include: true };
 }
 
-/** Marks the start of each row when eBay's Product Research (Terapeak) table is copied. */
 /** Rows on Product Research's Active tab show "Free shipping" or "+$35.00 shipping"; Sold rows show "0% Free shipping". */
 const STILL_FOR_SALE = /^(?:free shipping|\+\$[\d,.]+ shipping)$/i;
+/** Marks the start of each row when eBay's Product Research (Terapeak) table is copied. */
 const RESEARCH_MARK = /^,?\s*preview full size image$/i;
 
 /**
@@ -123,7 +127,8 @@ function problemWith(title: string, ref?: string): string | undefined {
   if (LOT.test(title)) return "Lot of several";
   if (SPARE.test(title) || PIECE_ONLY.test(title) || (ACCESSORY.test(title) && !WHOLE_WATCH.test(title) && !COMES_WITH.test(title))) return "Accessory, not a watch";
   if (ref && !title.toLowerCase().includes(ref)) {
-    const other = refTokens(title)[0];
+    const refs = refTokens(title);
+    const other = refs.includes(ref) ? undefined : refs[0];
     if (other) return `Different model (${other.toUpperCase()})`;
   }
   if (UNWORN.test(title)) return "Unworn, sells higher than used";
@@ -154,10 +159,18 @@ function dropOutliers(rows: Candidate[]): void {
 
 function judge(rows: Candidate[], ref?: string): void {
   for (const c of rows) {
-    c.reason = problemWith(c.title, ref);
+    c.reason = problemWith(c.title, ref) ?? ((c.qty ?? 1) >= DEALER_QTY ? `${c.qty} sold ${DEALER}` : undefined);
     c.include = !c.reason;
   }
 }
+
+/** True when sales were found but every watch among them is new, so there is no used price. */
+export function onlyNewWatches(rows: Candidate[]): boolean {
+  return !rows.some((r) => r.include) && rows.some((r) => r.reason?.endsWith(DEALER) || r.reason?.startsWith("Unworn"));
+}
+
+/** True for a copied eBay research page, sold or active. */
+export const isResearchPage = (text: string) => /preview full size image/i.test(text);
 
 /** True when a paste is eBay research's Active tab: watches still for sale, so no sold prices. */
 export function isForSalePaste(text: string): boolean {

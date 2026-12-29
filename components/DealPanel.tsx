@@ -5,7 +5,10 @@ import { compFlags, typicalPrice } from "@/lib/comps/stats";
 import { venueLabel } from "@/lib/comps/venues";
 import { maxPay, profitAt, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, medianAsk, postedAgo, sellsFast, recentlyVerified } from "@/components/dealUtils";
+import CopyBack from "@/components/CopyBack";
 import { btn, LinkOut } from "@/components/ui";
+import type { CopiedPage } from "@/components/useCopiedPage";
+import { keyFromQuery, queryForDeal, researchUrl } from "@/lib/comps/key";
 
 /** Bigger copy of an eBay photo (search results carry a 225px one). */
 const bigPhoto = (url: string) => url.replace(/(i\.ebayimg\.com\/.*\/s-l)\d+\./, "$1500.");
@@ -105,6 +108,9 @@ export default function DealPanel({
   onMarkSold,
   comp,
   costs,
+  page,
+  updated,
+  onRefresh,
   onSoldPrices,
   onClose,
 }: {
@@ -115,6 +121,12 @@ export default function DealPanel({
   /** Saved sold prices for this reference, if any. */
   comp?: SavedComp;
   costs: ResaleCosts;
+  /** The eBay page being waited for, if any. */
+  page: CopiedPage;
+  /** What the last refresh did. */
+  updated: string;
+  /** Starts waiting for a fresh eBay page for this watch. */
+  onRefresh: (label: string, key: string) => void;
   /** Opens the Sold prices page for this deal. */
   onSoldPrices: () => void;
   onClose: () => void;
@@ -127,6 +139,10 @@ export default function DealPanel({
     return () => el?.close();
   }, []);
 
+  const query = comp?.key.startsWith("ref:") ? comp.label : queryForDeal(d);
+  // Without a reference number the sales need checking by hand, on the Sold prices page.
+  const key = comp?.key.startsWith("ref:") ? comp.key : keyFromQuery(query);
+  const canRefresh = key.startsWith("ref:");
   const typical = comp ? typicalPrice(comp, costs.sellOn) : null;
   const limit = typical ? maxPay(typical.median, costs) : undefined;
   const { offer, basis } = offerFor(d, limit);
@@ -189,6 +205,15 @@ export default function DealPanel({
               )}
             </p>
 
+            {canRefresh && !page.waiting && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <LinkOut href={researchUrl(query)} onClick={() => onRefresh(query, key)}>{comp ? "Refresh sold prices" : "Get sold prices"}</LinkOut>
+                {comp && <span className="text-[13px] text-muted">Updated {new Date(comp.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
+              </div>
+            )}
+            <CopyBack page={page} className="mt-4" />
+            {updated && !page.waiting && <p role="status" className="mt-3 text-[14px] text-success">{updated}</p>}
+
             {maybeSold(d) && (
               <p className="mt-4 text-[14px] text-warning">
                 {sellsFast(d)
@@ -230,7 +255,7 @@ export default function DealPanel({
 
         <div className="flex gap-2 border-t border-border px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-6">
           <LinkOut href={d.url} kind="primary" className="flex-1">{d.source === "ebay" ? "Listing" : "Post"}</LinkOut>
-          <button onClick={onSoldPrices} className={`${btn.secondary} flex-1`}>{comp ? "Sold prices" : "Check sold prices"}</button>
+          <button onClick={onSoldPrices} className={`${btn.secondary} flex-1`}>{comp ? "See sales" : "Sold prices"}</button>
           {d.uslUrl && <LinkOut href={d.uslUrl}>Scam list</LinkOut>}
         </div>
       </div>

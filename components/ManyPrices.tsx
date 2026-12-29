@@ -2,14 +2,16 @@ import { useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
 import type { SavedComp, Venue } from "@/lib/comps/types";
 import { brandIn, findComp, researchUrl } from "@/lib/comps/key";
-import { isForSalePaste, parseManyWatches, type WatchGroup } from "@/lib/comps/parse";
+import { isForSalePaste, onlyNewWatches, parseManyWatches, type WatchGroup } from "@/lib/comps/parse";
 import { summarize } from "@/lib/comps/stats";
 import { fmtMoney } from "@/components/dealUtils";
+import CopyBack from "@/components/CopyBack";
 import { btn, field, LinkOut } from "@/components/ui";
+import { useCopiedPage } from "@/components/useCopiedPage";
 
 const TOP_BRANDS = 8;
 const HOW_TO: Record<Venue, string> = {
-  ebay: "Open a brand above, copy the whole results page (Ctrl+A, Ctrl+C), and paste it here. Paste several pages one after another if you like.",
+  ebay: "Open a brand above, copy the whole results page (Ctrl+A, Ctrl+C), and come back. You can also paste several pages here, one after another.",
   chrono24: "Paste sold results from Chrono24 Premium. Regular Chrono24 listings are asking prices, so leave those out.",
   reddit: "One sold watch per line, like Tudor 91450 $1,400.",
   mine: "One watch per line, like Tudor 91450 $1,400.",
@@ -45,6 +47,11 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
     setNote(null);
   }
 
+  const page = useCopiedPage((t) => {
+    if (isForSalePaste(t)) return FOR_SALE;
+    read(t);
+  });
+
   const rows = groups.map((g) => ({ ...g, stats: summarize(g.rows.filter((r) => r.include)) }));
   const ready = rows.filter((g) => g.stats);
   const sales = ready.reduce((n, g) => n + (g.stats?.n ?? 0), 0);
@@ -54,7 +61,9 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
       gs.map((g) => {
         if (g.key !== key) return g;
         const on = !g.rows.some((r) => r.include);
-        return { ...g, rows: g.rows.map((r, j) => (i === undefined ? { ...r, include: on && !r.reason } : j === i ? { ...r, include: !r.include } : r)) };
+        // Ticking a watch whose every sale was left out means "use them anyway".
+        const clean = g.rows.some((r) => !r.reason);
+        return { ...g, rows: g.rows.map((r, j) => (i === undefined ? { ...r, include: on && (!clean || !r.reason) } : j === i ? { ...r, include: !r.include } : r)) };
       })
     );
 
@@ -77,12 +86,13 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
         <div className="mt-6">
           <h3 className="text-[15px] font-semibold">Open eBay research</h3>
           <div className="mt-2 flex flex-wrap gap-2">
-            {brands.map((b) => <LinkOut key={b} href={researchUrl(b)}>{b}</LinkOut>)}
+            {brands.map((b) => <LinkOut key={b} href={researchUrl(b)} onClick={() => page.start(b)}>{b}</LinkOut>)}
           </div>
           <div className="mt-2 flex gap-2">
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Or a line, like Grand Seiko SBGX" aria-label="Brand or line to look up" className={`${field} h-10 max-w-xs`} />
-            {search.trim() && <LinkOut href={researchUrl(search)}>Open</LinkOut>}
+            {search.trim() && <LinkOut href={researchUrl(search)} onClick={() => page.start(search.trim())}>Open</LinkOut>}
           </div>
+          <CopyBack page={page} className="mt-4" />
         </div>
       )}
 
@@ -96,11 +106,15 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
       )}
       {note && <p role="status" className={`mt-3 text-[14px] ${note.bad ? "text-danger" : "text-success"}`}>{note.text}</p>}
 
+      {rows.length > 0 && !ready.length && onlyNewWatches(groups.flatMap((g) => g.rows)) && (
+        <p role="status" className="mt-3 text-[14px] text-warning">{ALL_NEW}</p>
+      )}
+
       {rows.length > 0 && (
         <div className="mt-8">
-          <h3 className="text-[17px] font-semibold">{ready.length} watch{ready.length === 1 ? "" : "es"}, {sales} sale{sales === 1 ? "" : "s"}</h3>
+          <h3 className="text-[17px] font-semibold">{ready.length ? `${ready.length} watch${ready.length === 1 ? "" : "es"}, ${sales} sale${sales === 1 ? "" : "s"}` : `${rows.length} watch${rows.length === 1 ? "" : "es"} found, none ticked`}</h3>
           <p className="mt-0.5 text-[14px] text-muted">
-            Tap a watch to see its sales. Parts, unworn and odd prices are already left out.
+            Tap a watch to see its sales. Parts, new watches and odd prices are already left out.
             {unplaced > 0 && ` ${unplaced} more had no reference number, so they can't be sorted.`}
           </p>
           <ul className="mt-3 divide-y divide-border border-y border-border">
@@ -137,13 +151,14 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
               </li>
             ))}
           </ul>
-          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] flex justify-end border-t border-border bg-background py-3 sm:bottom-0">
+          {ready.length > 0 && <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] flex justify-end border-t border-border bg-background py-3 sm:bottom-0">
             <button onClick={save} disabled={busy || !ready.length} className={btn.primary}>{busy ? "Saving…" : `Save ${ready.length} watch${ready.length === 1 ? "" : "es"}`}</button>
-          </div>
+          </div>}
         </div>
       )}
     </>
   );
 }
 
+export const ALL_NEW = "These are new watches from dealers, and a used one sells for less. On eBay, set Condition to Pre-owned, then copy the page again.";
 export const FOR_SALE = "Those watches are still for sale, so these are asking prices. On eBay, click the Sold tab next to Active and copy that page.";

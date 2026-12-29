@@ -2,13 +2,15 @@ import { useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
 import type { Candidate, PriceStats, SavedComp, Venue } from "@/lib/comps/types";
 import { chrono24Url, keyFromQuery, queryForDeal, refFromText, researchUrl, soldSearchUrl } from "@/lib/comps/key";
-import { isForSalePaste, parseSoldPaste } from "@/lib/comps/parse";
+import { isForSalePaste, onlyNewWatches, parseSoldPaste } from "@/lib/comps/parse";
 import { compFlags, MIN_SALES, summarize, typicalPrice, type Typical } from "@/lib/comps/stats";
 import { SELL_ON, VENUES, venueLabel } from "@/lib/comps/venues";
 import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney } from "@/components/dealUtils";
-import ManyPrices, { FOR_SALE } from "@/components/ManyPrices";
+import CopyBack from "@/components/CopyBack";
+import ManyPrices, { ALL_NEW, FOR_SALE } from "@/components/ManyPrices";
 import { btn, field, LinkOut, pill } from "@/components/ui";
+import { useCopiedPage } from "@/components/useCopiedPage";
 
 const fmtDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -32,6 +34,7 @@ export default function SoldPrices({
   onCosts,
   onSaved,
   onDeleted,
+  onRefresh,
   onBack,
 }: {
   /** The deal this was opened from, if any. */
@@ -43,6 +46,8 @@ export default function SoldPrices({
   onCosts: (c: ResaleCosts) => void;
   onSaved: (c: SavedComp[]) => void;
   onDeleted: (key: string) => void;
+  /** Starts waiting for a fresh eBay page for this saved watch. */
+  onRefresh: (c: SavedComp) => void;
   onBack: () => void;
 }) {
   const [query, setQuery] = useState(deal ? queryForDeal(deal) : "");
@@ -70,6 +75,11 @@ export default function SoldPrices({
     setError("");
     setSavedKey("");
   }
+
+  const page = useCopiedPage((t) => {
+    if (isForSalePaste(t)) return FOR_SALE;
+    read(t);
+  });
 
   function rename(q: string) {
     setQuery(q);
@@ -138,11 +148,12 @@ export default function SoldPrices({
           <input id="comp-watch" value={query} onChange={(e) => rename(e.target.value)} placeholder="Tudor 91450" className={`${field} mt-2.5 h-11`} />
           {name && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <LinkOut href={researchUrl(name)} kind="primary">eBay research</LinkOut>
+              <LinkOut href={researchUrl(name)} kind="primary" onClick={() => page.start(name)}>eBay research</LinkOut>
               <LinkOut href={soldSearchUrl(name)}>eBay sold listings</LinkOut>
               <LinkOut href={chrono24Url(name)}>Chrono24</LinkOut>
             </div>
           )}
+          <CopyBack page={page} className="mt-4" />
             </>
           )}
 
@@ -189,6 +200,7 @@ export default function SoldPrices({
           {text.trim() && rows.length === 0 && (
             <p className="mt-2 text-[14px] text-warning">{isForSalePaste(text) ? FOR_SALE : "No sold prices found in that. Make sure the sold results have loaded, then copy the page again, or type the prices."}</p>
           )}
+          {rows.length > 0 && !stats && onlyNewWatches(rows) && <p role="status" className="mt-2 text-[14px] text-warning">{ALL_NEW}</p>}
             </>
           )}
           {error && <p role="alert" className="mt-2 text-[14px] text-danger">{error}</p>}
@@ -261,6 +273,11 @@ export default function SoldPrices({
                       <span className="shrink-0 tabular-nums">pay {fmtMoney(maxPay(typicalPrice(c, costs.sellOn).median, costs))}</span>
                     </span>
                   </button>
+                  {c.key.startsWith("ref:") && (
+                    <a href={researchUrl(c.label)} target="_blank" rel="noopener noreferrer" onClick={() => onRefresh(c)} aria-label={`Refresh ${c.label}`} title="Refresh from eBay" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-card-hover hover:text-foreground">
+                      <RefreshIcon />
+                    </a>
+                  )}
                   <button onClick={() => remove(c)} aria-label={`Delete ${c.label}`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-card-hover hover:text-danger">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
                   </button>
@@ -274,6 +291,14 @@ export default function SoldPrices({
         </div>
       </aside>
     </div>
+  );
+}
+
+function RefreshIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M20 11a8 8 0 00-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0014.3 4L20 15M20 20v-5h-5" />
+    </svg>
   );
 }
 

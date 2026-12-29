@@ -1,9 +1,9 @@
 // Run: npm run test:comps   (exits non-zero on failure)
 import { readFileSync } from "node:fs";
-import { isForSalePaste, parseManyWatches, parseSoldPaste } from "../lib/comps/parse.ts";
+import { isForSalePaste, onlyNewWatches, parseManyWatches, parseSoldPaste } from "../lib/comps/parse.ts";
 import { addSales, compFlags, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
-import { findComp, keyFromQuery, queryForDeal, refFromText, researchUrl } from "../lib/comps/key.ts";
+import { findComp, keyFromQuery, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
 
 let ran = 0;
@@ -131,7 +131,34 @@ eq("pages add up without double counting", [added.n, added.median], [3, 110]);
 eq("saved price is not used for another brand", findComp({ brand: "Audemars Piguet", model: "Royal Oak", title: "Audemars Piguet Royal Oak 15210" }, { "ref:15210": { key: "ref:15210", label: "Rolex 15210" } as SavedComp }), undefined);
 eq("SPB121 price is used for SPB121J1", findComp({ brand: "Seiko", model: "Alpinist", title: "Seiko Alpinist SPB121J1" }, { "ref:spb121": { key: "ref:spb121", label: "Seiko SPB121" } as SavedComp })?.key, "ref:spb121");
 
-eq("research link", researchUrl("tudor 91450").includes("/sh/research?marketplace=EBAY-US&keywords=tudor+91450&"), true);
+eq("research link", [/keywords=tudor\+91450&/, /conditionId=3000/, /tabName=SOLD/].every((r) => r.test(researchUrl("tudor 91450"))), true);
+// --- How each brand writes its references ---
+for (const [title, want] of [
+  ["Frederique Constant Men's Highlife Automatic Silver Watch 41 MM FC-310S4NH6B", "fc-310s4nh6b"],
+  ["FREDERIQUE CONSTANT Moonphase Heart Beat FC-335MC", "fc-335mc"],
+  ["Frederique Constant FC-303/310X3P5 Silver", "fc-303310x3p5"],
+  ["Frederique Constant FC303NB5B6", "fc-303nb5b6"],
+  ["23mm Strap For Frederique Constant FC-303 Calfskin", undefined],
+  ["Orient Star RK AV0B03B Automatic", "rk-av0b03b"],
+  ["ORIENT STAR RK-AV0A02S F6F4 UAF0", "rk-av0a02s"],
+  ["Oris 01 733 7707 4065-07 Divers Sixty-Five", "7707"],
+  ["ORIS Divers Date 7562P 42.5mm Titanium", "7562"],
+  ["TAG Heuer Carrera SAR2A80 Calibre 5", "sar2a80"],
+  ["TAG Heuer Aquaracer WAY201A.BA0927", "way201a"],
+  ["Tissot PRX T137.407.11.041.00 Powermatic 80", "t137.407.11.041.00"],
+  ["Seiko 5 7S26-03V0 Automatic", "7s26-03v0"],
+  ["Grand Seiko Model No. 9587 7010", "9587-7010"],
+  ["Casio G-Shock GMW-B5000D-1", "gmw-b5000d"],
+  ["RADO Golden Horse 633.3649.2", "633.3649"],
+  ["Hamilton Khaki Field H69439411", "h69439411"],
+  ["Longines HydroConquest L3.782.4.96.9", "l3.782.4.96.9"],
+  ["Omega Seamaster 166.010 cal 565", "166.010"],
+  ["Mid-1960s Omega with ETA-2824 WR-100M", undefined],
+] as const) eq(title, refTokens(title)[0], want);
+eq("a deal finds its price however the reference is typed", findComp({ brand: "Orient", model: "", title: "Orient Star RK AV0B03B Skeleton" }, { "ref:rk-av0b03b": { key: "ref:rk-av0b03b", label: "Orient Star RK-AV0B03B" } as SavedComp })?.key, "ref:rk-av0b03b");
+eq("search without a reference names the model", ["Farer Oxley GMT Automatic Watch (Limited Edition)", "RADO Golden Horse Automatic 30 Jewels Date Men's Watch"].map((title) => queryForDeal({ brand: title.split(" ")[0], model: "", title })), ["Farer Oxley GMT", "Rado Golden Horse"]);
+const dealer = parseManyWatches(row("Frederique Constant Men's Automatic Black Watch 40MM FC-303NB5B6", "588.32", "0.00", 6, "Dec 10, 2026"));
+eq("a listing that sold many is new stock", [dealer.groups[0].key, dealer.groups[0].rows[0].include, onlyNewWatches(dealer.groups[0].rows)], ["ref:fc-303nb5b6", false, true]);
 
 if (fails.length) {
   console.error(fails.join("\n"));

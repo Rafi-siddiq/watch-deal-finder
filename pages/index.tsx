@@ -8,8 +8,12 @@ import DealPanel from "@/components/DealPanel";
 import DropsPanel from "@/components/DropsPanel";
 import type { SavedComp } from "@/lib/comps/types";
 import { findComp } from "@/lib/comps/key";
+import { isForSalePaste, onlyNewWatches, parseManyWatches } from "@/lib/comps/parse";
 import { DEFAULT_COSTS, type ResaleCosts } from "@/lib/comps/maxPay";
 import SoldPrices from "@/components/SoldPrices";
+import CopyBack from "@/components/CopyBack";
+import { ALL_NEW, FOR_SALE } from "@/components/ManyPrices";
+import { useCopiedPage } from "@/components/useCopiedPage";
 import { fmtMoney, fmtWhen, maybeSold } from "@/components/dealUtils";
 import { btn, field, pill } from "@/components/ui";
 
@@ -308,6 +312,39 @@ export default function Dashboard() {
     [inTab, hidden, showHidden, sort]
   );
   /** Saved sold prices for each deal, worked out once per load or save. */
+  /** The saved watch being refreshed, and what the last refresh did. */
+  const [refreshing, setRefreshing] = useState({ label: "", key: "" });
+  const [updated, setUpdated] = useState({ key: "", text: "" });
+  const copied = useCopiedPage(async (text) => {
+    if (isForSalePaste(text)) return FOR_SALE;
+    const { groups } = parseManyWatches(text);
+    const target = groups.find((g) => g.key === refreshing.key);
+    if (!target?.rows.some((r) => r.include)) {
+      return onlyNewWatches(target?.rows ?? []) ? ALL_NEW : `No used ${refreshing.label} sales on that page. If eBay shows none, there's no sold price to save.`;
+    }
+    // Every other watch on the page is worth keeping too.
+    const watches = groups
+      .map((g) => ({ key: g.key, label: g.label, samples: g.rows.filter((r) => r.include).map(({ price, qty, soldDate }) => ({ price, qty, soldDate })) }))
+      .filter((g) => g.samples.length);
+    try {
+      const res = await fetch("/api/comps", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "saveMany", venue: "ebay", watches }) });
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error);
+      const saved = j.comps as Record<string, SavedComp>;
+      setComps((prev) => ({ ...prev, ...saved }));
+      const n = target.rows.filter((r) => r.include).reduce((s, r) => s + (r.qty ?? 1), 0);
+      const others = Object.keys(saved).length - 1;
+      setUpdated({ key: target.key, text: `Updated ${refreshing.label} from ${n} sale${n === 1 ? "" : "s"}${others > 0 ? `, plus ${others} other watch${others === 1 ? "" : "es"} on the page` : ""}.` });
+    } catch (e) {
+      return `Not saved: ${(e as Error).message}. Try again.`;
+    }
+  });
+  function refresh(label: string, key: string) {
+    setRefreshing({ label, key });
+    setUpdated({ key: "", text: "" });
+    copied.start(label);
+  }
+
   const compByDeal = useMemo(() => new Map(deals.map((d) => [`${d.source}:${d.id}`, findComp(d, comps)])), [deals, comps]);
   const newInTab = rows.filter(isNew).length;
   const visibleRows = showAll || q ? rows : rows.slice(0, TOP_N);
@@ -351,7 +388,11 @@ export default function Dashboard() {
           {scanNote && <p role="status" className="mb-4 rounded-xl bg-brand-dim px-4 py-3 text-[14px]">{scanNote}</p>}
 
           {view === "sold" && (
+            <>
+            <CopyBack page={copied} className="mb-6" />
+            {updated.text && !copied.waiting && <p role="status" className="mb-6 text-[14px] text-success">{updated.text}</p>}
             <SoldPrices
+              onRefresh={(c) => refresh(c.label, c.key)}
               key={openDeal ? openKey : "any"}
               deal={openDeal}
               deals={deals}
@@ -362,6 +403,7 @@ export default function Dashboard() {
               onDeleted={(k) => setComps((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== k)))}
               onBack={() => go("deals")}
             />
+            </>
           )}
 
           {view === "drops" && <DropsPanel drops={drops} current={dropsMeta.current ?? []} checkedAt={dropsMeta.checkedAt} brands={dropsMeta.brands} />}
@@ -477,6 +519,9 @@ export default function Dashboard() {
                   }}
                   comp={compByDeal.get(openKey)}
                   costs={costs}
+                  page={copied}
+                  updated={updated.key && updated.key === compByDeal.get(openKey)?.key ? updated.text : ""}
+                  onRefresh={refresh}
                   onSoldPrices={() => go("sold", openDeal)}
                   onClose={closeDeal}
                 />

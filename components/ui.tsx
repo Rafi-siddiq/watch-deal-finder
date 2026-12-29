@@ -14,9 +14,9 @@ export const pill = (active: boolean) =>
 export const field = "w-full rounded-lg border border-transparent bg-surface px-3 text-[15px] outline-none placeholder:text-muted focus:border-brand";
 
 /** Link that opens in a new tab. */
-export function LinkOut({ href, kind = "secondary", className = "", children }: { href: string; kind?: keyof typeof btn; className?: string; children: React.ReactNode }) {
+export function LinkOut({ href, kind = "secondary", className = "", onClick, children }: { href: string; kind?: keyof typeof btn; className?: string; onClick?: () => void; children: React.ReactNode }) {
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={`${btn[kind]} ${className}`}>
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} className={`${btn[kind]} ${className}`}>
       {children}
       <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M7 17L17 7M9 7h8v8" />
