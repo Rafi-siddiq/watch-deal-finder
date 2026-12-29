@@ -205,7 +205,7 @@ export default function DealPanel({
               ) : (
                 <>
                   {d.compCount ? `Compared with ${d.compCount} asking price${d.compCount === 1 ? "" : "s"}` : "Compared with a typical asking price"}
-                  {d.compBasis?.startsWith("similar listings") && " for similar watches, not this exact one"}. Check sold prices to see your profit.
+                  {d.compBasis?.startsWith("same model") && " for this model, matched by name"}. Check sold prices to see your profit.
                 </>
               )}
             </p>

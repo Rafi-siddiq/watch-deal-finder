@@ -49,7 +49,7 @@ export function refTokens(text: string): string[] {
  * SPB121J1 -> spb121, M79030N -> 79030n, L37884066 -> l3.788.4.06.6). Calibers, beat rates, depth ratings, year ranges and
  * shop stock numbers (#12345) are skipped. A family alone (FC-303) is not a reference.
  */
-function rawRefs(text: string): string[] {
+export function rawRefs(text: string): string[] {
   // Oris sellers write 733 7707 4065, 7707 or 7562P; the four digits name the model.
   if (/\boris\b/i.test(text)) {
     const models = text.replace(/#\s?\w+/g, " ").match(/\b7\d{3}(?=[a-z]{0,2}\b)/gi);

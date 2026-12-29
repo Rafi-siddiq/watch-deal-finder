@@ -4,6 +4,7 @@ import { isForSalePaste, onlyNewWatches, parseManyWatches, parseSoldPaste } from
 import { addSales, compFlags, condense, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
+import { nextSearches } from "../lib/comps/next.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
 
 let ran = 0;
@@ -177,6 +178,14 @@ const tidy = condense(Object.fromEntries([
 eq("one entry per watch, same sale once, junk dropped", [Object.values(tidy.comps).map((c) => [c.label, c.n, c.median]).sort(), tidy.removed.sort()], [[["Farer Oxley GMT", 1, 500], ["Frederique Constant FC-303310", 3, 700], ["Tudor 91450", 2, 1400]], ["ref:1950s", "ref:fc-303310x3p4"]]);
 eq("tidying twice changes nothing", condense(tidy.comps), { comps: tidy.comps, removed: [] });
 eq("a listing that sold many is new stock", [dealer.groups[0].key, dealer.groups[0].rows[0].include, onlyNewWatches(dealer.groups[0].rows)], ["ref:fc-303nb5b6", false, true]);
+
+const nd = (title: string, price: number, estimatedNetProfit: number) => ({ brand: title.split(" ")[0], model: "", title, price, estimatedNetProfit });
+const next = nextSearches([
+  nd("Oris Big Crown 7551", 900, 50), nd("Oris Pointer Date 7461", 800, 40), nd("Orient Star RK-AV0B03B", 600, 300), nd("Orient Star RK AV0B03B Skeleton", 700, 200),
+  nd("Omega Seamaster 2511.31.00", 1600, 100), nd("Tudor 91450", 1300, 90), nd("Rolex 16610", 8000, 900), nd("Seiko blue dial", 100, 500), nd("Rado 633.3649", 500, 10),
+], { "ref:91450": { key: "ref:91450", label: "Tudor 91450" } as SavedComp }, new Set(["ref:633.3649"]));
+eq("lookups: saved, dear, unnamed and skipped watches left out, numbers kept with their brand", next.map((s) => [s.query, s.deals]), [["(RK-AV0B03B OR 2511.31.00)", 3], ["Oris (7551 OR 7461)", 2]]);
+eq("lookups stay short enough to search", nextSearches(Array.from({ length: 30 }, (_, i) => nd(`Omega 2511.${10 + i}`, 900, i)), {}).every((s) => s.watches.length <= 7 && s.query.length <= 95), true);
 
 if (fails.length) {
   console.error(fails.join("\n"));

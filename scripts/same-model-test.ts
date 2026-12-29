@@ -1,0 +1,42 @@
+// Which listings count as the same watch when a title has no usable reference.
+// Guards the bug where a $475 TAG Heuer 2000 was priced against every blue TAG ("2000" was read as a year).
+// Run: npx tsx scripts/same-model-test.ts   (exits non-zero on failure)
+import { mixedPrices, modelWords, sameModel } from "../lib/watchrecon";
+
+const fails: string[] = [];
+let ran = 0;
+const eq = (what: string, got: unknown, want: unknown) => {
+  ran++;
+  if (JSON.stringify(got) !== JSON.stringify(want)) fails.push(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+};
+
+const TAG = "TAG Heuer 2000 Automatic Blue Dial 200m Diver Date Steel Watch w/ Extra Links";
+for (const [title, want] of [
+  [TAG, ["2000"]],
+  ["TAG Heuer Watch 43mm Chronograph Dive 300m Water Resistant", []],
+  ["Oris Divers Date 45 mm Mechanical Automatic Silver Dive Watch", []],
+  ["OMEGA CONSTELLATION 34MM STAINLESS STEEL SILVER DIAL", []],
+  ["MAURICE LACROIX Aikon Tide Orange Watch", ["aikon", "tide"]],
+  ["Oris Big Crown Pointer Date 7550 automatic watch 1998", ["big", "crown", "pointer"]],
+  ["***REDUCED*** Traska Commuter 36 Date | Mint Green | $455 Shipped CONUS...Full Kit", ["commuter"]],
+  ["Christopher Ward C63 Sealander 36mm", ["c63", "sealander"]],
+] as const) eq(title, modelWords(title).model, want);
+
+for (const [title, other, want] of [
+  [TAG, "TAG Heuer Professional 2000 Series Blue Dial SS 38mm", true],
+  [TAG, "TAG Heuer Aquaracer 300m Blue Dial Automatic", false],
+  [TAG, "Tag Heuer 2000 Series Automatic Chronograph", false],
+  ["Maurice Lacroix Aikon Tide Orange", "Maurice Lacroix Aikon Automatic 42mm", false],
+  ["Doxa Sub 300T Sharkhunter", "Doxa SUB 300T Sharkhunter Clive Cussler Limited Edition", false],
+  ["Omega Swatch Snoopy Moonswatch Brand New", "Omega x Swatch MoonSwatch Mission to the Moonphase Black Snoopy", true],
+  ["Junghans Max Bill 34mm Hand Wind", "Junghans Max Bill Automatic 38mm", false],
+] as const) eq(`${title} / ${other}`, sameModel(title, other), want);
+
+eq("one watch", mixedPrices([400, 425, 450, 500, 560]), false);
+eq("many watches", mixedPrices([400, 600, 1500, 2400, 3000]), true);
+
+if (fails.length) {
+  console.error(fails.join("\n"));
+  process.exit(1);
+}
+console.log(`same model: ${ran} checks passed`);

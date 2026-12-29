@@ -38,11 +38,11 @@ function sellsFast(d: Deal): boolean {
   return d.kind === "fresh" || (d.kind === "cheap" && !d.maxOffer);
 }
 /**
- * Priced with the old 93%-of-median-ask resale (its comp basis predates the "sells ~$"
- * wording). Still-live listings come back re-priced the next time the scanner sees them.
+ * Priced with an old method: the 93%-of-median-ask resale (its comp basis predates the "sells ~$"
+ * wording), or "similar listings", which matched other models (a TAG Heuer 2000 against any blue TAG). Still-live listings come back re-priced the next time the scanner sees them.
  */
 function oldResale(d: Deal): boolean {
-  return Boolean(d.compBasis) && d.compBasis !== "model table" && !d.compBasis!.includes("sells ~$");
+  return Boolean(d.compBasis) && d.compBasis !== "model table" && (!d.compBasis!.includes("sells ~$") || d.compBasis!.startsWith("similar listings"));
 }
 function silentTooLong(d: Deal, now: number): boolean {
   if (d.source !== "reddit" || !d.lastPostedAt) return false;

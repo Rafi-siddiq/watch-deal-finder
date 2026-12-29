@@ -1,5 +1,9 @@
 import { ARCHIVE_GIVE_UP, fetchPostInfo, type PostItem } from "./postItems";
 import { Redis } from "@upstash/redis";
+import { brandIn, findComp, rawRefs, refTokens } from "./comps/key";
+import { typicalPrice, upgradeComp } from "./comps/stats";
+import type { SavedComp } from "./comps/types";
+import { compsLoadAll } from "./redis";
 import type { Deal, RawListing } from "./types";
 import { ebayItemDetails, type EbayItemDetails } from "./ebay";
 
@@ -79,12 +83,16 @@ const ACCOUNT_BLOCKLIST = /^(Motor-Special6097|Consistent-Sir629|Evening-Quit-68
 const VINTAGE = /\bvintage\b|\b19[4-8]\d\b|pie ?pan|\bcal\.? ?[3-7]\d\d\b|\bbumper\b|crosshair|\bc-?case\b|king seiko|lord marvel|\b61gs\b/i;
 const VINTAGE_HAIRCUT = 0.85;
 
-/** Variants that price very differently from the base model: similar-title comps must agree on each. */
+/** Variants that price very differently from the base model: same-model comps must agree on each. */
 // TAG chronographs are often listed by calibre, name or ref (Carrera Calibre 16, Glassbox, Heuer 02, CV2010) without "chrono".
 const VARIANT_WORDS = [/quartz/i, /chrono(graph)?\b|\bcalibre ?(?:1[167]|1887|36)\b|\bheuer ?0[12]\b|glass ?box|seafarer|\b(?:cv|cb[a-z]|ca[ryz])\d/i, /\bgmt\b/i,
   // 1970s Seiko Grand/King Quartz share words with Grand/King Seiko but sell for a fraction.
   /grand ?quartz/i, /king ?quartz/i, /grand seiko/i, /moon ?phase/i, /\b(?:18k|14k|solid gold|rose gold|yellow gold)\b/i, /\bdiamonds?\b/i];
-const variantSig = (t: string) => VARIANT_WORDS.map((re) => (re.test(t) ? 1 : 0)).join("");
+const variantSig = (t: string) => {
+  // Every MoonSwatch is a "Mission to ..."; a Moonphase in that name isn't a pricier version.
+  const title = /moon ?swatch/i.test(t) ? t.replace(/(?:moon|earth) ?phase/gi, "") : t;
+  return VARIANT_WORDS.map((re) => (re.test(title) ? 1 : 0)).join("");
+};
 
 /** Fallback resale for popular models usually listed without a reference (r/WE asks, Oct 2026). */
 const MODEL_COMPS: [RegExp, number][] = [
@@ -317,46 +325,86 @@ async function compFor(ref: string, seller: string, title: string): Promise<AskS
   return askStats(pool.map(([price, , , sold]) => ({ price, sold: Boolean(sold) })));
 }
 
+/** Words that describe a watch without saying which model it is. */
 const NAME_NOISE = new Set(
-  "wts wtt full set kit box papers mint excellent condition great good like new bnib lnib unworn worn with and the for of in on price drop reduced shipped obo firm only watch watches mens men's automatic auto conus usa us eu card warranty dial serviced fresh service extra strap straps bracelet rare discontinued limited edition le".split(" ")
+  ("wts wtt full set kit box papers mint excellent condition great good like new bnib lnib unworn worn with and the for of in on by at from to price drop reduced shipped obo firm only " +
+  "watch watches wristwatch wristwatches timepiece mens men's men man ladies women's womens lady unisex automatic auto manual hand wind winding winder handwound mechanical quartz solar analog swiss made japan japanese jp " +
+  "conus usa us eu card warranty dial serviced service fresh extra strap straps bracelet band links link rare discontinued limited edition le used pre owned preowned working running runs near exc condition rank tested authentic genuine original beautiful super " +
+  "blue black white silver green grey gray red gold golden-tone orange yellow brown cream champagne salmon pink purple navy ivory beige two tone steel stainless ss titanium ceramic leather rubber nato sapphire crystal glass " +
+  "date day diver diver's divers dive diving water resistant round roman numeral arabic seconds second small sub-seconds size case power reserve jewel jewels chronograph chrono professional pro classic modern vintage display back tracking free shipping certified gorgeous missing contemporary textured pattern special indicator bez model brand only plus total multiband radio controlled sized atmos will end soon please buy").split(" ")
 );
+/** Line names that cover watches selling for very different prices. On their own they don't say which one it is. */
+const BROAD = new Set("constellation seamaster speedmaster geneve genève deville ville carrera aquaracer link formula conquest hydroconquest master flagship presage prospex oyster prince jazzmaster khaki riviera sub gs seiko big crown pointer sea wolf no fc".split(" "));
+/** Special versions, which sell for more than the regular one. */
+const SPECIAL = /\blimited\b|\bedition\b|\banniversary\b|\bexclusive\b|\bcollab/i;
+/** Mixed letters and digits that name a model (C63, F77, BB58, 750T). Any other mix is a stock or calibre code. */
+const MODEL_CODE = /^(?:[cf]\d{1,2}|bb\d\d|\d{3,4}t)$/;
+/** Saved sales needed before they replace asking prices. */
+const MIN_SAVED_SALES = 3;
+/** Year a watch was made, not a model: 1968, 2024. Leaves TAG Heuer 2000 and Tudor 1926 alone. */
+const YEAR = /\b(?:19[4-9]\d|200[1-9]|20[1-3]\d)s?\b/g;
+/** Up to this many model words are compared, and all of them have to match. */
+const MODEL_WORDS = 3;
+/** When the dearest quarter of asks starts this many times above the cheapest quarter, they aren't one watch. */
+const MAX_SPREAD = 1.8;
 
-/** Brand + first few model words, e.g. "nomos club campus 36" — for watches listed without a reference. */
-function nameTokens(t: string): string[] {
-  return t
-    .toLowerCase()
-    .replace(/\[[^\]]*\]|\([^)]*\)|\$[\d,.]+k?|\b(19|20)\d\d\b/g, " ")
-    .replace(/(\d{2}(?:\.\d)?)\s?mm\b/g, "$1mm")
-    .split(/[^a-z0-9.']+/)
-    .filter((w) => w.length > 1 && !NAME_NOISE.has(w))
-    .slice(0, 4);
+const words = (t: string) => t.toLowerCase().replace(/&/g, " ").split(/[^\p{L}\d]+/u).filter(Boolean);
+
+/**
+ * The brand and the words that name the model, e.g. nomos + "club campus", tag heuer + "2000".
+ * Colours, specs, years and reference numbers are left out. No model words means the title
+ * doesn't say which watch it is, so nothing can be compared with it.
+ */
+export function modelWords(title: string): { brand: string[]; model: string[] } {
+  let t = title.toLowerCase().replace(/\[[^\]]*\]|\([^)]*\)|\$[\d,.]+k?/g, " ");
+  for (const r of rawRefs(title)) t = t.replaceAll(r, " ");
+  t = t.replace(YEAR, " ").replace(/\b\d{2}(?:\.\d)?\s?mm\b/g, " ");
+  const known = brandIn(title);
+  const all = words(t);
+  const brand = known ? words(known) : all.slice(0, 1);
+  const isCode = (w: string) => /\d/.test(w) && !/^\d{3,4}$/.test(w) && !MODEL_CODE.test(w);
+  const model = [...new Set(all)].filter((w) => w.length > 1 && !brand.includes(w) && !NAME_NOISE.has(w) && !isCode(w));
+  return { brand, model: model.length < 3 && model.every((w) => BROAD.has(w)) ? [] : model.slice(0, MODEL_WORDS) };
+}
+
+/** Another listing is the same model: same brand, every model word, same line and variant, and same size when both say. */
+export function sameModel(title: string, other: string): boolean {
+  const { brand, model } = modelWords(title);
+  if (!model.length || variantSig(title) !== variantSig(other) || !sameLine(title, other)) return false;
+  const a = caseSizeOf(title);
+  const b = caseSizeOf(other);
+  if (a !== undefined && b !== undefined && Math.abs(a - b) > 1) return false;
+  if (SPECIAL.test(other) && !SPECIAL.test(title)) return false;
+  const have = new Set(words(other));
+  return [...brand, ...model].every((w) => have.has(w));
+}
+
+/** Asks too far apart to be one watch, e.g. every Seamaster ever made. */
+export function mixedPrices(prices: number[]): boolean {
+  const s = [...prices].sort((a, b) => a - b);
+  return s.length > 0 && at(s, 0.75) > MAX_SPREAD * at(s, 0.25);
 }
 
 /**
- * Asks of similar listings (same brand/model words, same size when stated,
- * quartz/chrono/GMT/moonphase/gold/diamond variants kept apart), other sellers only. Cached 24h.
+ * Asks for the same model from other sellers, for watches with no usable reference. Nothing when
+ * the title doesn't name a model or the asks are too far apart to mean anything. Cached 24h.
  */
 async function compByName(l: WrListing): Promise<AskStats | null> {
-  const tokens = nameTokens(l.title);
-  if (tokens.length < 3) return null;
-  const sig = variantSig(l.title);
-  const key = `wr:ncomp5:${tokens.join("-")}:${sig}`;
+  const { brand, model } = modelWords(l.title);
+  if (!model.length) return null;
+  const key = `wr:ncomp6:${[...brand, ...model].join("-")}:${caseSizeOf(l.title) ?? ""}:${refLine(refOf(l.title)) ?? ""}:${variantSig(l.title)}`;
   const cached = await redis().get<AskStats | "none">(key);
   if (cached) return cached === "none" ? null : cached;
 
-  const mm = caseSizeOf(l.title);
-  const need = tokens.length >= 4 ? 3 : tokens.length;
-  const items = await get({ query: tokens.filter((w) => !/mm$/.test(w)).slice(0, 3).join(" "), last_days: 0, price_start: PRICE_MIN, price_end: 30000 });
-  const asks = items
-    .filter((i) => {
-      if (!i.price || i.user === l.user || NOT_WATCH.test(i.title) || variantSig(i.title) !== sig || !sameLine(l.title, i.title)) return false;
-      const other = caseSizeOf(i.title);
-      if (mm !== undefined && other !== undefined && Math.abs(mm - other) > 1) return false;
-      const have = new Set(nameTokens(i.title).concat(i.title.toLowerCase().split(/[^a-z0-9.']+/)));
-      return tokens.filter((w) => have.has(w)).length >= need;
-    })
-    .map((i) => ({ price: i.price, sold: i.sold }));
-  const comp = askStats(asks);
+  const items = await get({ query: [...brand, ...model].join(" "), last_days: 0, price_start: PRICE_MIN, price_end: 30000 });
+  // One ask per seller (their newest), so somebody reposting the same watch counts once.
+  const bySeller = new Map<string, { price: number; sold: boolean }>();
+  for (const i of items) {
+    if (!i.price || i.user === l.user || bySeller.has(i.user) || NOT_WATCH.test(i.title)) continue;
+    if (sameModel(l.title, i.title)) bySeller.set(i.user, { price: i.price, sold: i.sold });
+  }
+  const asks = [...bySeller.values()];
+  const comp = mixedPrices(asks.map((a) => a.price)) ? null : askStats(asks);
   await redis().set(key, comp ?? "none", { ex: DAY_MS / 1000 });
   return comp;
 }
@@ -440,7 +488,7 @@ async function historyFor(l: WrListing): Promise<SellerHistory> {
 
 const netAt = (resale: number, buy: number) => Math.round(SALE_KEEP * resale - SALE_COST - buy);
 
-/** Popular microbrands: get their own tab, smaller profit targets, similar-listing comps. */
+/** Popular microbrands: get their own tab, smaller profit targets, same-model comps. */
 const MICRO = /\b(traska|kuoe|maen|lorier|baltic|farer|furlan marri|serica|halios|nivada|monta|kurono|underd0g|underdog|\bbrew\b|nodus|christopher ward|formex|beaubleu|unimatic|vaer|yema|zodiac|doxa|squale|oak (?:&|and) oscar|autodromo|mk ?ii|raven|anordain|echo.?neutra|straton|boldr|dan henry|marloe|aera|axios|wolbrook|feynman|isotope|ming|sternglas|delma|seestern|san martin|sea-?gull|ixdao|merkur|steeldive|nautage|revelot|imperial|aerotec|henry archer|jack mason|bamford|erebus|cl[eé]mence|beaucroft|lum-?tec|vostok|pagani design|addiesdive|proxima|hruodland|tisell|elliot brown|spinnaker|boschett)\b/i;
 /** Profit target for a microbrand lowball (smaller watches, smaller margins). */
 const MICRO_TARGET_NET = 200;
@@ -499,10 +547,10 @@ function ebayCaseMm(det: EbayItemDetails | null): number | undefined {
 /** ask: median of other sellers' asks (is it priced under the market?); resale: conservative likely sale (profit math). */
 type Comp = { ask: number; resale: number; basis: string; compCount: number; byName: boolean };
 
-/** Reference comps first, then the model table, then (when allowed) similar titles. Vintage comps get a haircut. */
-async function compOf(title: string, seller: string, allowName: boolean): Promise<Comp | null> {
+/** Your saved sales first, then other asks for the reference, then the model table, then (when allowed) the same model by name. Vintage comps get a haircut. */
+export async function compOf(title: string, seller: string, allowName: boolean): Promise<Comp | null> {
   const c = await rawCompOf(title, seller, allowName);
-  if (!c || !VINTAGE.test(title)) return c;
+  if (!c || !VINTAGE.test(title) || c.basis.startsWith("your saved sales")) return c;
   const cut = (v: number) => Math.round(v * VINTAGE_HAIRCUT);
   return { ...c, ask: cut(c.ask), resale: cut(c.resale), basis: `${c.basis}, vintage −${Math.round((1 - VINTAGE_HAIRCUT) * 100)}%` };
 }
@@ -512,8 +560,28 @@ function fromStats(st: AskStats, what: string, byName: boolean): Comp {
   return { ask: st.med, resale: sale, basis: `${what}: sells ~$${sale} (${how}), median ask $${st.med}, ${st.n} asks`, compCount: st.n, byName };
 }
 
+/** Your saved sold prices, reloaded every 10 minutes at most. */
+let saved: { at: number; comps: Record<string, SavedComp> } | null = null;
+async function savedComps(): Promise<Record<string, SavedComp>> {
+  if (!saved || Date.now() - saved.at > 10 * 60_000) {
+    saved = { at: Date.now(), comps: await compsLoadAll<SavedComp>().catch(() => ({})) };
+  }
+  return saved.comps;
+}
+
+/** Real sales beat asking prices, once there are a few of them. */
+async function soldCompOf(title: string): Promise<Comp | null> {
+  const c = findComp({ brand: "", model: "", title }, await savedComps());
+  if (!c?.key.startsWith("ref:")) return null;
+  const { median, n } = typicalPrice(upgradeComp(c), "chrono24");
+  if (n < MIN_SAVED_SALES) return null;
+  return { ask: median, resale: median, basis: `your saved sales: sells ~$${median} (median of ${n} sold)`, compCount: n, byName: false };
+}
+
 async function rawCompOf(title: string, seller: string, allowName: boolean): Promise<Comp | null> {
-  const ref = refOf(title);
+  const sold = await soldCompOf(title);
+  if (sold) return sold;
+  const ref = refOf(title) ?? refTokens(title)[0]?.toUpperCase();
   if (ref) {
     const c = await compFor(ref, seller, title);
     if (c) return fromStats(c, ref, false);
@@ -523,7 +591,7 @@ async function rawCompOf(title: string, seller: string, allowName: boolean): Pro
   if (m) return { ask: m[1], resale: Math.round(m[1] * SMALL_SAMPLE_RATIO), basis: "model table", compCount: 0, byName: false };
   if (allowName) {
     const c = await compByName({ title, user: seller } as WrListing);
-    if (c) return fromStats(c, "similar listings", true);
+    if (c) return fromStats(c, "same model", true);
   }
   return null;
 }
@@ -725,7 +793,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
   let outOfTime = false;
   // WatchRecon lists newest first, so the first post per seller+watch is the live one.
   const seenWatches = new Set<string>();
-  const done = await alreadyEvaluated("wr:eval4:", listings.map((l) => l.postId));
+  const done = await alreadyEvaluated("wr:eval5:", listings.map((l) => l.postId));
 
   for (const l of listings) {
     const wk = watchKey(l);
@@ -737,11 +805,11 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || excludedListing("reddit", l.title) || ACCOUNT_BLOCKLIST.test(l.user)) continue;
 
-    const evalKey = `wr:eval4:${l.postId}`;
+    const evalKey = `wr:eval5:${l.postId}`;
     if (done.has(l.postId)) continue;
     evaluated++;
     judged.push(dealId);
-    const allowName = MICRO.test(l.title) || l.price <= opts.collectionMax; // any brand up to the collection budget gets comps from similar listings
+    const allowName = MICRO.test(l.title) || l.price <= opts.collectionMax; // any brand up to the collection budget gets comps from the same model
     const comp = await compOf(l.title, l.user, allowName);
     await redis().set(evalKey, 1, { ex: 12 * 3600 });
     if (!comp) continue;
@@ -824,7 +892,7 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
   let evaluated = 0;
   let outOfTime = false;
   const judgedEbay: string[] = [];
-  const done = await alreadyEvaluated("wr:eeval3:", listings.map((l) => l.id));
+  const done = await alreadyEvaluated("wr:eeval4:", listings.map((l) => l.id));
   for (const l of listings) {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || l.price < PRICE_MIN) continue;
@@ -833,12 +901,12 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
     if (l.leafCategoryIds?.length && !l.leafCategoryIds.includes("31387")) continue;
     if ((l.sellerFeedback ?? 0) < 20 || (l.sellerPositivePct ?? 100) < 97) continue;
 
-    const evalKey = `wr:eeval3:${l.id}`;
+    const evalKey = `wr:eeval4:${l.id}`;
     if (done.has(l.id)) continue;
     evaluated++;
     judgedEbay.push(l.id);
     const seller = l.sellerName ?? "";
-    const allowName = MICRO.test(l.title) || l.price <= opts.collectionMax; // any brand up to the collection budget gets comps from similar listings
+    const allowName = MICRO.test(l.title) || l.price <= opts.collectionMax; // any brand up to the collection budget gets comps from the same model
     const comp = await compOf(l.title, seller, allowName);
     await redis().set(evalKey, 1, { ex: 12 * 3600 });
     if (!comp) continue;
