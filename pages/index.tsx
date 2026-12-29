@@ -62,7 +62,7 @@ const HIDDEN_KEY = "wdf:hidden";
 const TAB_KEY = "wdf:tab";
 const SORT_KEY = "wdf:sort";
 const VISIT_KEY = "wdf:lastVisit";
-const COSTS_KEY = "wdf:costs";
+const COSTS_KEY = "wdf:costs2";
 
 function readHidden(): Set<string> {
   try {

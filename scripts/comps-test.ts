@@ -1,7 +1,7 @@
 // Run: npm run test:comps   (exits non-zero on failure)
 import { readFileSync } from "node:fs";
 import { parseSoldPaste } from "../lib/comps/parse.ts";
-import { summarize, compFlags } from "../lib/comps/stats.ts";
+import { compFlags, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, queryForDeal, refFromText, researchUrl } from "../lib/comps/key.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
@@ -63,10 +63,27 @@ const s = summarize([1400, 1350, 1450, 1500].map((price) => ({ title: "", price 
 eq("stats", [s?.median, s?.low, s?.high, s?.n], [1400, 1350, 1500, 5]);
 eq("stats: repeat sales count", summarize([{ title: "", price: 100, qty: 3 }, { title: "", price: 200 }])?.n, 4);
 const day = 86_400_000;
-eq("fresh", compFlags({ n: 5, savedAt: Date.now() - 60 * day }), []);
-eq("stale", compFlags({ n: 5, savedAt: Date.now() - 61 * day }).length, 1);
-eq("thin", compFlags({ n: 4, savedAt: Date.now() }).length, 1);
-eq("max pay", maxPay(1400, DEFAULT_COSTS), 1005);
+const at = (...ps: number[]) => ps.map((price) => ({ price }));
+const now = Date.now();
+const five = (days: number) => mergeSales(undefined, "ref:1", "x", "ebay", at(1400, 1400, 1400, 1400, 1400), now - days * day)!;
+eq("fresh", compFlags(five(60), now), []);
+eq("stale", compFlags(five(61), now), ["eBay prices are 61 days old, so check again"]);
+eq("thin", compFlags(mergeSales(undefined, "ref:1", "x", "ebay", at(1, 2, 3, 4), now)!, now).length, 1);
+
+// Places are kept apart, combined for the overall price, and never double counted.
+let c = five(0);
+c = mergeSales(c, "ref:1", "x", "chrono24", at(1600, 1700))!;
+eq("venues combined", [c.n, c.median], [7, 1400]);
+eq("too few on Chrono24: use everything", [typicalPrice(c, "chrono24").n, typicalPrice(c, "chrono24").venue], [7, undefined]);
+c = mergeSales(c, "ref:1", "x", "chrono24", at(1600, 1650, 1700, 1750, 1800))!;
+eq("a new lookup replaces the old one", c.venues.chrono24?.sales.length, 5);
+eq("enough on Chrono24: use those", [typicalPrice(c, "chrono24").median, typicalPrice(c, "chrono24").venue], [1700, "chrono24"]);
+c = mergeSales(mergeSales(c, "ref:1", "x", "mine", at(1500))!, "ref:1", "x", "mine", at(1550))!;
+eq("own sales add up", c.venues.mine?.sales.map((s) => s.price), [1500, 1550]);
+eq("own sale does not hide stale eBay prices", compFlags(mergeSales(five(90), "ref:1", "x", "mine", at(1500))!, now).length, 1);
+
+eq("max pay on Chrono24", maxPay(1400, DEFAULT_COSTS), 1120);
+eq("max pay on eBay", maxPay(1400, { ...DEFAULT_COSTS, sellOn: "ebay", feePct: 15 }), 1005);
 eq("max pay floor", maxPay(100, DEFAULT_COSTS), 0);
 
 eq("refs", ["tudor 91450", "Omega Seamaster 166.010", "grand seiko sbgx097", "Longines L2.385.4.76.6", "Rolex 126610LN", "Seiko 28800 bph 200M", "Ref.91450"].map(refFromText), [

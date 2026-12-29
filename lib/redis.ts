@@ -203,6 +203,12 @@ export async function compsSave(field: string, comp: unknown): Promise<void> {
   await redis().hset(COMPS_KEY, { [field]: JSON.stringify(comp) });
 }
 
+/** One saved comp, or null. */
+export async function compsGet<T>(field: string): Promise<T | null> {
+  const v = await redis().hget<string | T>(COMPS_KEY, field);
+  return typeof v === "string" ? safeParse<T>(v) : v ?? null;
+}
+
 /** Every saved comp in one command. */
 export async function compsLoadAll<T>(): Promise<Record<string, T>> {
   const map = (await redis().hgetall<Record<string, string | T>>(COMPS_KEY)) ?? {};

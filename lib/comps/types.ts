@@ -19,33 +19,31 @@ export interface Candidate extends CompSample {
   reason?: string;
 }
 
-/** What gets saved per reference. Numbers only. */
-export interface SavedComp {
-  key: string;
-  /** What the owner searched, e.g. "Tudor 91450". */
-  label: string;
+/** Where a sale happened. "mine" is the owner's own sales. */
+export type Venue = "ebay" | "chrono24" | "reddit" | "mine" | "other";
+
+export interface VenueSales {
+  /** Unix ms when these were last saved. */
+  savedAt: number;
+  sales: Pick<CompSample, "price" | "qty" | "soldDate">[];
+}
+
+export interface PriceStats {
   median: number;
   low: number;
   high: number;
   n: number;
-  /** Unix ms when saved. */
-  savedAt: number;
-  /** Newest / oldest sale date in the batch (ISO), when known. */
+  /** Newest / oldest sale date (ISO), when known. */
   newestSale?: string;
   oldestSale?: string;
-  /** Id of the CompSource that produced it ("paste" today). */
-  source: string;
 }
 
-/**
- * Where sold prices come from. Today the only source is "paste" (the owner copies eBay's
- * sold results by hand). An approved eBay API or WatchCharts would add a source with
- * `fetch`, return CompSamples, and go through the same review/save path.
- */
-export interface CompSource {
-  id: string;
+/** What gets saved per reference: prices and dates only, kept apart by where they sold. Stats cover all of them. */
+export interface SavedComp extends PriceStats {
+  key: string;
+  /** What the owner searched, e.g. "Tudor 91450". */
   label: string;
-  /** "manual" sources need the owner to supply the data; "api" sources can fetch by themselves. */
-  kind: "manual" | "api";
-  fetch?(query: string): Promise<CompSample[]>;
+  /** Unix ms when anything was last saved. */
+  savedAt: number;
+  venues: Partial<Record<Venue, VenueSales>>;
 }

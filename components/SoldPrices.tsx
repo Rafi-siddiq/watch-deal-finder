@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
-import type { Candidate, SavedComp } from "@/lib/comps/types";
-import { keyFromQuery, queryForDeal, refFromText, researchUrl, soldSearchUrl } from "@/lib/comps/key";
+import type { Candidate, PriceStats, SavedComp, Venue } from "@/lib/comps/types";
+import { chrono24Url, keyFromQuery, queryForDeal, refFromText, researchUrl, soldSearchUrl } from "@/lib/comps/key";
 import { parseSoldPaste } from "@/lib/comps/parse";
-import { compFlags, MIN_SALES, summarize } from "@/lib/comps/stats";
+import { compFlags, MIN_SALES, summarize, typicalPrice, type Typical } from "@/lib/comps/stats";
+import { SELL_ON, VENUES, venueLabel } from "@/lib/comps/venues";
 import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney } from "@/components/dealUtils";
 import { btn, field, LinkOut } from "@/components/ui";
@@ -18,8 +19,9 @@ async function post(body: unknown) {
 }
 
 /**
- * The Sold prices page: look a watch up on eBay, paste what it shows, untick the wrong ones,
- * and save. Works for any watch, or for a deal when opened from one.
+ * The Sold prices page: look a watch up, paste what it shows, untick the wrong ones, and save.
+ * Each place it sold (eBay, Chrono24, your own sales) is kept apart and combined into one price.
+ * Works for any watch, or for a deal when opened from one.
  */
 export default function SoldPrices({
   deal,
@@ -41,6 +43,7 @@ export default function SoldPrices({
 }) {
   const [query, setQuery] = useState(deal ? queryForDeal(deal) : "");
   const [text, setText] = useState("");
+  const [venue, setVenue] = useState<Venue>("ebay");
   const [rows, setRows] = useState<Candidate[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -56,6 +59,8 @@ export default function SoldPrices({
   function read(t: string, q = query) {
     setText(t);
     setRows(t.trim() ? parseSoldPaste(t, { ref: refFromText(q) }) : []);
+    // Only eBay's research table has this text, so the place is certain.
+    if (/preview full size image/i.test(t)) setVenue("ebay");
     setError("");
     setSavedKey("");
   }
@@ -76,7 +81,7 @@ export default function SoldPrices({
     setBusy(true);
     setError("");
     try {
-      const j = await post({ action: "save", key, label: name, samples: kept.map(({ price, qty, soldDate }) => ({ price, qty, soldDate })) });
+      const j = await post({ action: "save", key, label: name, venue, samples: kept.map(({ price, qty, soldDate }) => ({ price, qty, soldDate })) });
       onSaved(j.comp as SavedComp);
       setText("");
       setRows([]);
@@ -119,36 +124,52 @@ export default function SoldPrices({
           <input id="comp-watch" value={query} onChange={(e) => rename(e.target.value)} placeholder="Tudor 91450" className={`${field} mt-2.5 h-11`} />
           {name && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <LinkOut href={researchUrl(name)} kind="primary">Open eBay research</LinkOut>
+              <LinkOut href={researchUrl(name)} kind="primary">eBay research</LinkOut>
               <LinkOut href={soldSearchUrl(name)}>eBay sold listings</LinkOut>
+              <LinkOut href={chrono24Url(name)}>Chrono24</LinkOut>
             </div>
           )}
 
-          <label htmlFor="comp-paste" className="mt-6 block text-[15px] font-semibold">Paste the results</label>
-          <p className="mt-0.5 text-[14px] text-muted">
-            On the eBay page, select everything (Ctrl+A), copy it (Ctrl+C), and paste it here. You can also type prices, like 1400, 1350, 1450.
-          </p>
+          <fieldset className="mt-6">
+            <legend className="text-[15px] font-semibold">Where did they sell?</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {VENUES.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setVenue(v.id)}
+                  aria-pressed={venue === v.id}
+                  className={`h-10 rounded-lg border px-3 text-[14px] font-medium transition-colors duration-150 ${
+                    venue === v.id ? "border-brand bg-brand-dim text-brand" : "border-border bg-card text-muted hover:text-foreground"
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <label htmlFor="comp-paste" className="mt-6 block text-[15px] font-semibold">{venue === "mine" ? "What did you sell it for?" : "Paste the results"}</label>
+          <p className="mt-0.5 text-[14px] text-muted">{HOW_TO[venue]}</p>
           <textarea
             id="comp-paste"
             value={text}
             onChange={(e) => read(e.target.value)}
             rows={rows.length ? 3 : 7}
-            placeholder="Paste here"
+            placeholder={venue === "mine" ? "1400, 1350" : "Paste here"}
             className={`${field} mt-2.5 py-2.5 text-[14px]`}
           />
           {text.trim() && rows.length === 0 && (
-            <p className="mt-2 text-[14px] text-warning">No sold prices found in that. Make sure the Sold tab is selected on eBay and the results have loaded, then copy the page again.</p>
+            <p className="mt-2 text-[14px] text-warning">No sold prices found in that. Make sure the sold results have loaded, then copy the page again, or type the prices.</p>
           )}
           {error && <p role="alert" className="mt-2 text-[14px] text-danger">{error}</p>}
         </div>
 
-        {rows.length > 0 && stats && <Result median={stats.median} low={stats.low} high={stats.high} n={stats.n} costs={costs} ask={deal?.price} />}
+        {rows.length > 0 && stats && <Result price={{ ...stats, venue }} costs={costs} ask={deal?.price} />}
         {rows.length === 0 && existing && (
           <Result
-            median={existing.median}
-            low={existing.low}
-            high={existing.high}
-            n={existing.n}
+            price={typicalPrice(existing, costs.sellOn)}
+            comp={existing}
             costs={costs}
             ask={deal?.price}
             heading={savedKey === existing.key ? `Saved for ${existing.label}` : `Saved ${new Date(existing.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`}
@@ -204,11 +225,11 @@ export default function SoldPrices({
                   <button onClick={() => open(c)} className="min-w-0 flex-1 py-2 text-left">
                     <span className="flex justify-between gap-3 text-[14px]">
                       <span className="truncate font-medium">{c.label}</span>
-                      <span className="tabular-nums">{fmtMoney(c.median)}</span>
+                      <span className="tabular-nums">{fmtMoney(typicalPrice(c, costs.sellOn).median)}</span>
                     </span>
                     <span className="flex justify-between gap-3 text-[13px] text-muted">
                       <span className={compFlags(c).length ? "text-warning" : ""}>{compFlags(c)[0] ?? `${c.n} sales`}</span>
-                      <span className="shrink-0 tabular-nums">pay {fmtMoney(maxPay(c.median, costs))}</span>
+                      <span className="shrink-0 tabular-nums">pay {fmtMoney(maxPay(typicalPrice(c, costs.sellOn).median, costs))}</span>
                     </span>
                   </button>
                   <button onClick={() => remove(c)} aria-label={`Delete ${c.label}`} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-card-hover hover:text-danger">
@@ -224,9 +245,19 @@ export default function SoldPrices({
   );
 }
 
+const HOW_TO: Record<Venue, string> = {
+  ebay: "On the eBay page, select everything (Ctrl+A), copy it (Ctrl+C), and paste it here. You can also type prices, like 1400, 1350, 1450.",
+  chrono24: "Use sold prices from Chrono24 Premium, pasted or typed. Regular Chrono24 listings are asking prices, so leave those out.",
+  reddit: "Type the last price on posts marked sold, like 1400, 1350.",
+  mine: "Type each sale price, like 1400, 1350. These are added to the ones you saved before.",
+  other: "Paste sold results or type prices, like 1400, 1350.",
+};
+
 /** The answer: what it sells for and the most to pay. */
-function Result({ median, low, high, n, costs, ask, heading, flags = [] }: { median: number; low: number; high: number; n: number; costs: ResaleCosts; ask?: number; heading?: string; flags?: string[] }) {
+function Result({ price, comp, costs, ask, heading, flags = [] }: { price: Typical; comp?: SavedComp; costs: ResaleCosts; ask?: number; heading?: string; flags?: string[] }) {
+  const { median, low, high, n, venue } = price;
   const limit = maxPay(median, costs);
+  const places = comp ? (Object.entries(comp.venues) as [Venue, { sales: { price: number }[] }][]).map(([v, s]) => [v, summarize(s.sales)] as [Venue, PriceStats | null]) : [];
   const notes = heading ? flags : n < MIN_SALES ? [`Only ${n} sale${n === 1 ? "" : "s"}, too few to rely on`] : [];
   return (
     <div className="mt-4 rounded-xl border border-border bg-card p-4 sm:p-5" aria-live="polite">
@@ -242,16 +273,30 @@ function Result({ median, low, high, n, costs, ask, heading, flags = [] }: { med
         </div>
       </dl>
       <p className="mt-2 text-[14px] text-muted">
-        {n} sale{n === 1 ? "" : "s"} from {fmtMoney(low)} to {fmtMoney(high)}.
+        {n} {venue && venue !== "mine" && venue !== "other" ? `${venueLabel(venue)} ` : ""}sale{n === 1 ? "" : "s"} from {fmtMoney(low)} to {fmtMoney(high)}.
         {ask !== undefined && (ask > limit ? ` The asking price is ${fmtMoney(ask - limit)} over your limit.` : ` The asking price is ${fmtMoney(limit - ask)} under your limit.`)}
       </p>
       {notes.map((f) => <p key={f} className="mt-1 text-[14px] text-warning">{f}</p>)}
+      {places.length > 1 && (
+        <table className="mt-4 w-full border-t border-border text-[14px]">
+          <caption className="sr-only">Typical price by place</caption>
+          <tbody className="divide-y divide-border">
+            {places.map(([v, s]) => s && (
+              <tr key={v}>
+                <th scope="row" className="py-2 text-left font-normal">{venueLabel(v)}</th>
+                <td className="py-2 text-muted">{s.n} sale{s.n === 1 ? "" : "s"}</td>
+                <td className="py-2 text-right font-medium tabular-nums">{fmtMoney(s.median)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
 
 function Costs({ costs, onChange }: { costs: ResaleCosts; onChange: (c: ResaleCosts) => void }) {
-  const fields: { key: keyof ResaleCosts; label: string; unit: string }[] = [
+  const fields: { key: "feePct" | "shipping" | "profit"; label: string; unit: string }[] = [
     { key: "feePct", label: "Selling fees", unit: "%" },
     { key: "shipping", label: "Shipping to your buyer", unit: "$" },
     { key: "profit", label: "Profit you want", unit: "$" },
@@ -260,6 +305,19 @@ function Costs({ costs, onChange }: { costs: ResaleCosts; onChange: (c: ResaleCo
     <div>
       <h2 className="text-[15px] font-semibold">Your costs</h2>
       <div className="mt-2 divide-y divide-border rounded-xl border border-border bg-card">
+        <label className="flex items-center justify-between gap-3 px-4 py-2 text-[14px]">
+          Where you sell
+          <select
+            value={costs.sellOn}
+            onChange={(e) => {
+              const s = SELL_ON.find((x) => x.id === e.target.value)!;
+              onChange({ ...costs, sellOn: s.id, feePct: s.feePct });
+            }}
+            className="h-9 rounded-lg border border-border bg-background px-2 text-foreground outline-none focus:border-brand"
+          >
+            {SELL_ON.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </label>
         {fields.map((f) => (
           <label key={f.key} className="flex items-center justify-between gap-3 px-4 py-2 text-[14px]">
             {f.label}
@@ -268,6 +326,7 @@ function Costs({ costs, onChange }: { costs: ResaleCosts; onChange: (c: ResaleCo
               <input
                 type="number"
                 min={0}
+                step="any"
                 max={f.key === "feePct" ? 60 : undefined}
                 value={costs[f.key]}
                 onChange={(e) => onChange({ ...costs, [f.key]: Math.max(0, Number(e.target.value) || 0) })}

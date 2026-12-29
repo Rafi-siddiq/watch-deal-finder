@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { AiReview, Deal } from "@/lib/types";
 import type { SavedComp } from "@/lib/comps/types";
-import { compFlags } from "@/lib/comps/stats";
+import { compFlags, typicalPrice } from "@/lib/comps/stats";
+import { venueLabel } from "@/lib/comps/venues";
 import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, postedAgo, sellsFast, recentlyVerified } from "@/components/dealUtils";
 import { btn, LinkOut } from "@/components/ui";
@@ -30,8 +31,9 @@ type Figure = { label: string; value: string; tone?: string };
 function figures(d: Deal, comp: SavedComp | undefined, costs: ResaleCosts): Figure[] {
   const ask = { label: "Asking", value: fmtMoney(d.price) };
   if (comp) {
-    const limit = maxPay(comp.median, costs);
-    return [ask, { label: "Sold for", value: fmtMoney(comp.median) }, { label: "Pay at most", value: fmtMoney(limit), tone: d.price <= limit ? "text-success" : "text-warning" }];
+    const sold = typicalPrice(comp, costs.sellOn).median;
+    const limit = maxPay(sold, costs);
+    return [ask, { label: "Sold for", value: fmtMoney(sold) }, { label: "Pay at most", value: fmtMoney(limit), tone: d.price <= limit ? "text-success" : "text-warning" }];
   }
   // Lowballs, and cheap/micro deals whose value is in an offer below the ask.
   if ((d.kind === "lowball" || d.kind === "micro" || d.kind === "cheap") && d.maxOffer && d.maxOffer >= 0.5 * d.price && d.maxOffer < d.price) {
@@ -128,6 +130,7 @@ export default function DealRow({
   const quiet = maybeSold(d);
   const source = d.source === "ebay" ? "eBay" : d.sub === "watch_swap" ? "r/watch_swap" : "r/Watchexchange";
   const verdict = d.ai ? VERDICT[d.ai.verdict] : null;
+  const typical = comp ? typicalPrice(comp, costs.sellOn) : null;
   const compWarnings = comp ? compFlags(comp) : [];
 
   const copy = async () => {
@@ -163,9 +166,9 @@ export default function DealRow({
       <div className="col-span-2 sm:col-span-1 sm:col-start-2">
       <Figures items={figures(d, comp, costs)} className="mt-3 sm:hidden" />
 
-      {comp && (
+      {comp && typical && (
         <p className="mt-3 text-[13px] text-muted">
-          From {comp.n} sale{comp.n === 1 ? "" : "s"} you saved for {comp.label}, {fmtMoney(comp.low)} to {fmtMoney(comp.high)}.
+          From {typical.n} {typical.venue ? `${venueLabel(typical.venue)} ` : ""}sale{typical.n === 1 ? "" : "s"} you saved for {comp.label}, {fmtMoney(typical.low)} to {fmtMoney(typical.high)}.
           {compWarnings.length > 0 && <span className="text-warning"> {compWarnings.join(". ")}.</span>}
         </p>
       )}

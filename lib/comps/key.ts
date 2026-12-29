@@ -57,6 +57,11 @@ export function researchUrl(query: string): string {
   return `https://www.ebay.com/sh/research?marketplace=EBAY-US&keywords=${enc(query)}&dayRange=180&categoryId=0&offset=0&limit=50&tabName=SOLD`;
 }
 
+/** Chrono24 listings for the watch. Sold prices there need the owner's Premium sign-in. */
+export function chrono24Url(query: string): string {
+  return `https://www.chrono24.com/search/index.htm?query=${enc(query)}&dosearch=true`;
+}
+
 /** Public eBay sold + completed wristwatch results, newest first. */
 export function soldSearchUrl(query: string): string {
   return `https://www.ebay.com/sch/i.html?_nkw=${enc(query)}&_sacat=31387&LH_Sold=1&LH_Complete=1&_sop=13`;
