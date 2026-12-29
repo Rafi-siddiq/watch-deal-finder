@@ -758,6 +758,11 @@ async function pricelessListings(opts: ScanOptions): Promise<WrListing[]> {
 /** Posts with nothing to compare against are kept this long; after that the good ones have sold. */
 export const UNPRICED_DAYS = 4;
 
+/** Smaller brands WatchRecon and the main brand list don't name. */
+const SMALL_BRANDS = /\b(?:brew|wren|zelos|tisell|accutron|islander|smiths|heuer|corum|phoibos|revelot|erebus|heron|le jour|xeric|draken|wise|baltany|poljot|sturmanskie|relax|mmi|bamford?|trilobe|inklings|radcliffe|cw the twelve|enicar|gruen|elgin|waltham|benrus|vulcain|technos|ricoh|nethuns|helm|ocean crawler|second hour|aquastar|marathon|cwc|hanhart|archimede|steinhart|gigandet|wakmann|tockr|weiss|shinola|venezianico|spinnaker|boldr|citadel|sheffield)\b/i;
+/** Boxes, winders and jewellery that carry a watch brand's name. */
+const NOT_A_WATCH_ITEM = /\b(?:watch (?:box|case|roll|winder|stand)|bangle|cufflinks?|necklace|wallet)\b/i;
+
 /** A recent, affordable post from a known brand is worth showing even when nothing prices it. */
 function worthPricing(l: WrListing, opts: ScanOptions): boolean {
   // Straps and buckles, and titles that also say "$5k" (the price read is then part of a longer number or a deposit).
@@ -766,7 +771,8 @@ function worthPricing(l: WrListing, opts: ScanOptions): boolean {
   if (/\b(?:links?|buckle|deployant(?: rubber)?|clasp|insert|caseback)\W*$/i.test(l.title.replace(/[-|~(]*\s*\$\s?[\d,.]+.*$/, "").trim())) return false;
   // The title names a much higher price than the one read, so the one read is wrong.
   if ([...l.title.matchAll(/\$\s?(\d[\d,]*)/g)].some((m) => Number(m[1].replace(/,/g, "")) > 1.5 * l.price)) return false;
-  return l.price <= opts.collectionMax && Boolean(brandIn(l.title)) && Date.now() - parseWhen(l.when, Date.now()) < UNPRICED_DAYS * DAY_MS;
+  if (NOT_A_WATCH_ITEM.test(l.title)) return false;
+  return l.price <= opts.collectionMax && (Boolean(brandIn(l.title) || l.brand) || MICRO.test(l.title) || SMALL_BRANDS.test(l.title)) && Date.now() - parseWhen(l.when, Date.now()) < UNPRICED_DAYS * DAY_MS;
 }
 
 /** A post with no comparison: no resale guess and no profit, just the watch, its price and its seller. */
@@ -857,7 +863,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
   let outOfTime = false;
   // WatchRecon lists newest first, so the first post per seller+watch is the live one.
   const seenWatches = new Set<string>();
-  const done = await alreadyEvaluated("wr:eval7:", listings.map((l) => l.postId));
+  const done = await alreadyEvaluated("wr:eval8:", listings.map((l) => l.postId));
 
   for (const l of listings) {
     const wk = watchKey(l);
@@ -869,7 +875,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || excludedListing("reddit", l.title) || ACCOUNT_BLOCKLIST.test(l.user)) continue;
 
-    const evalKey = `wr:eval7:${l.postId}`;
+    const evalKey = `wr:eval8:${l.postId}`;
     if (done.has(l.postId)) continue;
     evaluated++;
     judged.push(dealId);
@@ -959,7 +965,7 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
   let evaluated = 0;
   let outOfTime = false;
   const judgedEbay: string[] = [];
-  const done = await alreadyEvaluated("wr:eeval4:", listings.map((l) => l.id));
+  const done = await alreadyEvaluated("wr:eeval5:", listings.map((l) => l.id));
   for (const l of listings) {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || l.price < PRICE_MIN) continue;
@@ -968,7 +974,7 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
     if (l.leafCategoryIds?.length && !l.leafCategoryIds.includes("31387")) continue;
     if ((l.sellerFeedback ?? 0) < 20 || (l.sellerPositivePct ?? 100) < 97) continue;
 
-    const evalKey = `wr:eeval4:${l.id}`;
+    const evalKey = `wr:eeval5:${l.id}`;
     if (done.has(l.id)) continue;
     evaluated++;
     judgedEbay.push(l.id);

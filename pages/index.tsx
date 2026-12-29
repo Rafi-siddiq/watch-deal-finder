@@ -526,7 +526,7 @@ export default function Dashboard() {
               </div>
               {tab !== "all" && <p className="mt-3 text-[14px] text-muted">{activeTab.blurb}</p>}
               {tab !== "unpriced" && <p className="mt-3 text-[13px] text-muted">
-                <span className="font-medium text-success">Proven</span>: 3+ sales you saved. <span className="font-medium text-foreground">Likely</span>: 8+ asking prices for that reference, or your Chrono24 check. <span className="font-medium text-foreground">Rough</span>: check before buying. Proven flips come first.
+                <span className="font-medium text-success">Proven</span>: sales you saved from 3+ listings. <span className="font-medium text-foreground">Likely</span>: 8+ asking prices for that reference, or your Chrono24 check. <span className="font-medium text-foreground">Rough</span>: check before buying. Proven flips come first.
               </p>}
 
               <div className="mt-6">

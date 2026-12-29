@@ -28,7 +28,7 @@ const DEALS_KEY = "deals:store"; // hash: field = "{source}:{id}" -> Deal JSON
 // older Reddit lowball targets (a full sweep finds ~270 Reddit deals).
 const DEALS_MAX: Record<string, number> = { reddit: 320, ebay: 120 };
 /** Posts with no price comparison have their own cap, so they can't push out priced deals. */
-const UNPRICED_MAX = 200;
+const UNPRICED_MAX = 400;
 // Scanner deals are re-confirmed every 12h while the post is live (or reposted) and
 // eBay items are re-checked every 6h, so one unseen for 7 days is gone.
 const WR_PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -198,8 +198,10 @@ export async function getDeals(): Promise<Deal[]> {
   }
 
   // Newest first, but deals the AI review marked "skip" go last so the caps drop them first.
+  // By when they were posted, not found: a scan reads the newest posts first, so by found time those were cut first.
   const skipped = (d: Deal) => (d.ai?.verdict === "skip" ? 1 : 0);
-  keep.sort((a, b) => skipped(a) - skipped(b) || (b.foundAt || 0) - (a.foundAt || 0));
+  const posted = (d: Deal) => d.lastPostedAt || d.foundAt || 0;
+  keep.sort((a, b) => skipped(a) - skipped(b) || posted(b) - posted(a));
   const taken: Record<string, number> = {};
   const capped = keep.filter((d) => {
     const group = d.kind === "unpriced" ? "unpriced" : d.source;

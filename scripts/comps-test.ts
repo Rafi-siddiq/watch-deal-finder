@@ -184,6 +184,7 @@ eq("a listing that sold many is new stock", [dealer.groups[0].key, dealer.groups
 
 const proof = (...sales: { price: number; qty?: number }[]) => provenPrice(addSales(undefined, "ref:x", "Omega X", "ebay", sales)!, "chrono24")?.median ?? null;
 eq("one listing that sold twice, or three times, proves no profit", [proof({ price: 4583, qty: 2 }), proof({ price: 4583, qty: 3 }), proof({ price: 2140 }, { price: 2350 }), proof({ price: 2140 }, { price: 2251 }, { price: 2350 })], [null, null, null, 2251]);
+eq("four sales from two listings prove nothing either", proof({ price: 3523, qty: 2 }, { price: 3450, qty: 2 }), null);
 
 const nd = (title: string, price: number, estimatedNetProfit: number) => ({ brand: title.split(" ")[0], model: "", title, price, estimatedNetProfit });
 const next = nextSearches([

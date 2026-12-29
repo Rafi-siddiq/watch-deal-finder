@@ -223,7 +223,7 @@ export default function DealPanel({
               ) : comp && typical && !proven ? (
                 <>
                   <span className="font-medium text-foreground">Not enough sales to show a profit. </span>
-                  You saved {typical.n} sale{typical.n === 1 ? "" : "s"} at {typical.low === typical.high ? fmtMoney(typical.low) : `${fmtMoney(typical.low)} to ${fmtMoney(typical.high)}`} for {comp.label}. Get 3 or more, from different sellers.
+                  You saved {typical.n} sale{typical.n === 1 ? "" : "s"} at {typical.low === typical.high ? fmtMoney(typical.low) : `${fmtMoney(typical.low)} to ${fmtMoney(typical.high)}`} for {comp.label}. It takes 3 or more separate listings to prove a price.
                 </>
               ) : comp && typical ? (
                 <>
