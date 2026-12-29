@@ -651,6 +651,8 @@ function judge(price: number, comp: Comp, title: string, daysUp: number | null, 
       return { kind: "cheap", sale, net, maxOffer: cheapOffer, score: cap(50 + ((cheapOffer / price - CHEAP_MIN_OFFER_RATIO) / (1 - CHEAP_MIN_OFFER_RATIO)) * 35) };
     }
   }
+  // Dearer than a cheap flip, priced by the same model's asks: a lead worth checking when it is well under them.
+  if (byName && price > opts.cheapMax && price <= opts.collectionMax && net >= opts.minNet && ratio <= 0.85) return { kind: "fresh", sale, net, maxOffer: 0, score: cap(60 + net / 25) };
   if (price <= opts.collectionMax && ratio <= COLLECTION_MAX_RATIO && isSmall(title) && !OWNED.test(title)) {
     return { kind: "collection", sale, net, maxOffer, score: cap(60 + (1 - ratio - (1 - COLLECTION_MAX_RATIO)) * 200) };
   }
@@ -863,7 +865,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
   let outOfTime = false;
   // WatchRecon lists newest first, so the first post per seller+watch is the live one.
   const seenWatches = new Set<string>();
-  const done = await alreadyEvaluated("wr:eval8:", listings.map((l) => l.postId));
+  const done = await alreadyEvaluated("wr:eval9:", listings.map((l) => l.postId));
 
   for (const l of listings) {
     const wk = watchKey(l);
@@ -875,7 +877,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || excludedListing("reddit", l.title) || ACCOUNT_BLOCKLIST.test(l.user)) continue;
 
-    const evalKey = `wr:eval8:${l.postId}`;
+    const evalKey = `wr:eval9:${l.postId}`;
     if (done.has(l.postId)) continue;
     evaluated++;
     judged.push(dealId);
@@ -965,7 +967,7 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
   let evaluated = 0;
   let outOfTime = false;
   const judgedEbay: string[] = [];
-  const done = await alreadyEvaluated("wr:eeval5:", listings.map((l) => l.id));
+  const done = await alreadyEvaluated("wr:eeval6:", listings.map((l) => l.id));
   for (const l of listings) {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || l.price < PRICE_MIN) continue;
@@ -974,7 +976,7 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
     if (l.leafCategoryIds?.length && !l.leafCategoryIds.includes("31387")) continue;
     if ((l.sellerFeedback ?? 0) < 20 || (l.sellerPositivePct ?? 100) < 97) continue;
 
-    const evalKey = `wr:eeval5:${l.id}`;
+    const evalKey = `wr:eeval6:${l.id}`;
     if (done.has(l.id)) continue;
     evaluated++;
     judgedEbay.push(l.id);
