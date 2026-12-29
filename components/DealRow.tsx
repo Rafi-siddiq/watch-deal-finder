@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { motion, type Variants } from "framer-motion";
 import type { AiReview, Deal } from "@/lib/types";
+import type { SavedComp } from "@/lib/comps/types";
+import { soldSearchUrl } from "@/lib/comps/key";
+import CompsPanel, { CompSummary } from "@/components/CompsPanel";
 import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, postedAgo, sellsFast, recentlyVerified } from "@/components/dealUtils";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -163,12 +166,17 @@ export default function DealRow({
   hidden,
   onToggleHide,
   onMarkSold,
+  comp,
+  onCompSaved,
   isNew = false,
 }: {
   deal: Deal;
   hidden: boolean;
   onToggleHide: () => void;
   onMarkSold: () => void;
+  /** Saved sold-price comp for this reference, if any. */
+  comp?: SavedComp;
+  onCompSaved: (c: SavedComp) => void;
   /** Found since your last visit. */
   isNew?: boolean;
 }) {
@@ -221,6 +229,12 @@ export default function DealRow({
           <Numbers d={d} />
         </div>
 
+        {comp && (
+          <div className="mt-3">
+            <CompSummary deal={d} comp={comp} />
+          </div>
+        )}
+
         <p className="mt-3 text-[13px] leading-relaxed text-muted">
           {ageLine(d)}
           <br />
@@ -253,11 +267,12 @@ export default function DealRow({
           </p>
         )}
 
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <ActionLink href={d.url} primary>
             Open {d.source === "ebay" ? "listing" : "post"} <ArrowOut />
           </ActionLink>
           {d.uslUrl && <ActionLink href={d.uslUrl}>Scam check</ActionLink>}
+          <ActionLink href={soldSearchUrl(d)}>Check sold prices</ActionLink>
           <GhostButton onClick={() => setOpen((v) => !v)} pressed={open}>
             {open ? "Close" : "More"}
           </GhostButton>
@@ -283,6 +298,8 @@ export default function DealRow({
               >
                 {copied ? "Copied ✓" : "Copy offer message"}
               </button>
+
+              <CompsPanel deal={d} comp={comp} onSaved={onCompSaved} />
 
               <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12.5px]">
                 {d.compBasis && (

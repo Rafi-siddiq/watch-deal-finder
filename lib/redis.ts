@@ -194,30 +194,27 @@ function safeParse<T>(s: string): T | null {
   }
 }
 
-// --- Small generic cache + monthly spend counter (used by lib/soldComps.ts) ---
+// --- Saved sold-price comps (pasted by hand; see lib/comps) ---
 
-/** JSON value from a cache key, or null when absent/unreadable. */
-export async function cacheGetJson<T>(key: string): Promise<T | null> {
-  const v = await redis().get<T | string>(key);
-  if (v === null || v === undefined) return null;
-  if (typeof v === "string") return safeParse<T>(v);
-  return v as T;
+const COMPS_KEY = "comps:store"; // hash: field = comp key (reference or model slug) -> SavedComp JSON
+
+/** Upsert one saved comp (a single command). */
+export async function compsSave(field: string, comp: unknown): Promise<void> {
+  await redis().hset(COMPS_KEY, { [field]: JSON.stringify(comp) });
 }
 
-/** Store a JSON value that expires after ttlSeconds (one command). */
-export async function cacheSetJson(key: string, value: unknown, ttlSeconds: number): Promise<void> {
-  await redis().set(key, JSON.stringify(value), { ex: ttlSeconds });
+/** Every saved comp in one command. */
+export async function compsLoadAll<T>(): Promise<Record<string, T>> {
+  const map = (await redis().hgetall<Record<string, string | T>>(COMPS_KEY)) ?? {};
+  const out: Record<string, T> = {};
+  for (const [k, v] of Object.entries(map)) {
+    const parsed = typeof v === "string" ? safeParse<T>(v) : v;
+    if (parsed) out[k] = parsed;
+  }
+  return out;
 }
 
-/** Add dollars to a counter that expires after ttlSeconds; returns the new total. */
-export async function spendAdd(key: string, dollars: number, ttlSeconds: number): Promise<number> {
-  const total = await redis().incrbyfloat(key, dollars);
-  await redis().expire(key, ttlSeconds);
-  return Number(total);
-}
-
-/** Current value of a spend counter (0 when unset). */
-export async function spendGet(key: string): Promise<number> {
-  const v = await redis().get<number | string>(key);
-  return v === null || v === undefined ? 0 : Number(v);
+/** Remove a saved comp. */
+export async function compsDelete(field: string): Promise<void> {
+  await redis().hdel(COMPS_KEY, field);
 }

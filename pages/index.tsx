@@ -5,6 +5,8 @@ import type { Deal } from "@/lib/types";
 import type { CurrentDrop, DropEvent } from "@/lib/drops";
 import DealRow from "@/components/DealRow";
 import DropsPanel from "@/components/DropsPanel";
+import type { SavedComp } from "@/lib/comps/types";
+import { compKey } from "@/lib/comps/key";
 import { fmtWhen, maybeSold } from "@/components/dealUtils";
 
 type Tab = "flips" | "cheap" | "lowball" | "micro" | "collection" | "drops";
@@ -105,6 +107,8 @@ export default function Dashboard() {
   const [lastVisit, setLastVisit] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState("");
+  /** Saved sold-price comps, by reference/model key (see lib/comps). */
+  const [comps, setComps] = useState<Record<string, SavedComp>>({});
 
   async function loadDeals(): Promise<Deal[] | null> {
     const res = await fetch("/api/deals");
@@ -169,6 +173,11 @@ export default function Dashboard() {
       try {
         const next = await loadDeals();
         if (active && next) setDeals(next);
+        // Saved sold comps: one request per page load. A failure just means no comps are shown.
+        fetch("/api/comps")
+          .then((r) => r.json())
+          .then((j) => active && j.ok && setComps(j.comps as Record<string, SavedComp>))
+          .catch(() => {});
       } catch (e) {
         if (active) setError((e as Error).message || "Network error");
       } finally {
@@ -420,6 +429,8 @@ export default function Dashboard() {
                     hidden={hidden.has(`${d.source}:${d.id}`)}
                     onToggleHide={() => toggleHide(d)}
                     onMarkSold={() => markSold(d)}
+                    comp={comps[compKey(d)]}
+                    onCompSaved={(c) => setComps((prev) => ({ ...prev, [c.key]: c }))}
                     isNew={isNew(d)}
                   />
                 ))}

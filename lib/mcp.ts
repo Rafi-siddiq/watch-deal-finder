@@ -1,5 +1,4 @@
 import { searchEbayLive, searchEbayAuctions } from "./ebay";
-import { getSoldComps } from "./soldComps";
 import type { Deal } from "./types";
 import { parseWhen, searchListings } from "./watchrecon";
 import { fetchPostInfo, soldPosts } from "./postItems";
@@ -94,27 +93,6 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
-  },
-  {
-    name: "sold_comps",
-    title: "Real eBay sold prices",
-    description:
-      "Actual eBay SOLD prices for a watch (completed sales, not asking prices), from a paid scraper, so use it for the few models you are about to act on, not for browsing. " +
-      "Search by model or reference, e.g. \"tudor 91450\", \"omega seamaster 166.010\". Returns median, 25th/75th percentile and the 10 most recent sales with links so the owner can check them. " +
-      "Lots, parts and straps are filtered out. Results are cached 7 days and there is a monthly dollar cap; cached: true means no cost. " +
-      "Needs APIFY_TOKEN on the server; without it this returns a clear error.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "Model or reference." },
-        days: { type: "number", description: "Look-back in days, default 60, max 90." },
-        count: { type: "number", description: "Sales to fetch, default 30, max 60. Each costs a fraction of a cent." },
-        refresh: { type: "boolean", description: "Skip the cache and pay for a fresh run." },
-      },
-      required: ["query"],
-      additionalProperties: false,
-    },
-    annotations: { readOnlyHint: false, openWorldHint: true },
   },
   {
     name: "drops",
@@ -564,9 +542,6 @@ export async function handleRpc(msg: RpcMessage, loadDeals: () => Promise<Deal[]
         if (name === "find_deals") return ok(text(findDeals(await loadDeals(), args)));
         if (name === "deal_stats") return ok(text(dealStats(await loadDeals())));
         if (name === "live_search") return ok(text(await liveSearch(args)));
-        if (name === "sold_comps") {
-          return ok(text(await getSoldComps(String(args.query ?? ""), { days: num(args.days), count: num(args.count), refresh: args.refresh === true })));
-        }
         if (name === "retail_deals") {
           const r = await loadRetail();
           return ok(text(findRetail(r, args, Date.now(), await historyFor(r.deals.map((d) => d.title)))));
