@@ -331,14 +331,16 @@ const NAME_NOISE = new Set(
   "watch watches wristwatch wristwatches timepiece mens men's men man ladies women's womens lady unisex automatic auto manual hand wind winding winder handwound mechanical quartz solar analog swiss made japan japanese jp " +
   "conus usa us eu card warranty dial serviced service fresh extra strap straps bracelet band links link rare discontinued limited edition le used pre owned preowned working running runs near exc condition rank tested authentic genuine original beautiful super " +
   "blue black white silver green grey gray red gold golden-tone orange yellow brown cream champagne salmon pink purple navy ivory beige two tone steel stainless ss titanium ceramic leather rubber nato sapphire crystal glass " +
-  "date day diver diver's divers dive diving water resistant round roman numeral arabic seconds second small sub-seconds size case power reserve jewel jewels chronograph chrono professional pro classic modern vintage display back tracking free shipping certified gorgeous missing contemporary textured pattern special indicator bez model brand only plus total multiband radio controlled sized atmos will end soon please buy").split(" ")
+  "date day diver diver's divers dive diving water resistant round roman numeral arabic seconds second small sub-seconds size case power reserve jewel jewels chronograph chrono professional pro classic modern vintage display back tracking free shipping certified gorgeous missing contemporary textured pattern special indicator bez model brand only plus total multiband radio controlled sized atmos will end soon please buy " +
+  "ref reference series mark mk ii iii iv vi version boutique express worldwide international best ever extremely fully proof tax covered dated sold only its this that was " +
+  "january february march april june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec automatik").split(" ")
 );
 /** Line names that cover watches selling for very different prices. On their own they don't say which one it is. */
-const BROAD = new Set("constellation seamaster speedmaster geneve genève deville ville carrera aquaracer link formula conquest hydroconquest master flagship presage prospex oyster prince jazzmaster khaki riviera sub gs seiko big crown pointer sea wolf no fc".split(" "));
+const BROAD = new Set("constellation seamaster speedmaster geneve genève deville ville carrera aquaracer link formula conquest hydroconquest master flagship presage prospex oyster prince jazzmaster khaki riviera speedtimer sub gs seiko big crown pointer sea wolf no fc".split(" "));
 /** Special versions, which sell for more than the regular one. */
 const SPECIAL = /\blimited\b|\bedition\b|\banniversary\b|\bexclusive\b|\bcollab/i;
-/** Mixed letters and digits that name a model (C63, F77, BB58, 750T). Any other mix is a stock or calibre code. */
-const MODEL_CODE = /^(?:[cf]\d{1,2}|bb\d\d|\d{3,4}t)$/;
+/** Mixed letters and digits that name a model (C63, F77, BB58, 750T, 556i). Any other mix is a stock or calibre code. */
+const MODEL_CODE = /^(?:[cf]\d{1,2}|bb\d\d|\d{3,4}t|\d{3}i)$/;
 /** Year a watch was made, not a model: 1968, 2024. Leaves TAG Heuer 2000 and Tudor 1926 alone. */
 const YEAR = /\b(?:19[4-9]\d|200[1-9]|20[1-3]\d)s?\b/g;
 /** Up to this many model words are compared, and all of them have to match. */
@@ -747,6 +749,56 @@ async function pricelessListings(opts: ScanOptions): Promise<WrListing[]> {
   return out;
 }
 
+/** Posts with nothing to compare against are kept this long; after that the good ones have sold. */
+export const UNPRICED_DAYS = 4;
+
+/** A recent, affordable post from a known brand is worth showing even when nothing prices it. */
+function worthPricing(l: WrListing, opts: ScanOptions): boolean {
+  // Straps and buckles, and titles that also say "$5k" (the price read is then part of a longer number or a deposit).
+  if (/\b(?:strap|band|bracelet)\s*(?:\+|&|and|with)\s*(?:pin |deployant |tang )?buckle|\$\s?\d+(?:\.\d)?k\b/i.test(l.title)) return false;
+  return l.price <= opts.collectionMax && Boolean(brandIn(l.title)) && Date.now() - parseWhen(l.when, Date.now()) < UNPRICED_DAYS * DAY_MS;
+}
+
+/** A post with no comparison: no resale guess and no profit, just the watch, its price and its seller. */
+function unpricedDeal(l: WrListing, id: string): Deal {
+  const now = Date.now();
+  const posted = parseWhen(l.when, now);
+  const days = Math.max(0, Math.floor((now - posted) / DAY_MS));
+  const ref = refOf(l.title);
+  return {
+    source: "reddit",
+    id,
+    title: l.postTitle ? `${l.title} — from multi-watch post “${l.postTitle}”` : l.title,
+    url: l.url,
+    price: l.price,
+    brand: l.brand || (brandIn(l.title) ?? ""),
+    imageUrl: l.imageUrl,
+    model: ref ?? "",
+    median: 0,
+    discount: 0,
+    score: 0,
+    scoreModifier: 1,
+    underDescribed: false,
+    foundAt: now,
+    createdAt: posted,
+    refNumber: ref ?? undefined,
+    estimatedNetProfit: 0,
+    withinBudget: true,
+    caseMm: caseSizeOf(l.title),
+    daysListed: days,
+    staleAfterDays: LOWBALL_MIN_DAYS,
+    stale: false,
+    ageTier: ageTierOf(days),
+    firstSeenAt: now,
+    lastConfirmedActiveAt: now,
+    lastPostedAt: posted,
+    kind: "unpriced",
+    sub: l.sub,
+    seller: l.user,
+    uslUrl: `https://www.reddit.com/r/UniversalScammerList/wiki/database/${l.user.toLowerCase()}`,
+  };
+}
+
 /**
  * Pull recent RWX + RWS posts, comp each one, and flag fresh flips, lowballs,
  * microbrand deals and collection picks. Each post is evaluated once per 12h.
@@ -795,7 +847,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
   let outOfTime = false;
   // WatchRecon lists newest first, so the first post per seller+watch is the live one.
   const seenWatches = new Set<string>();
-  const done = await alreadyEvaluated("wr:eval5:", listings.map((l) => l.postId));
+  const done = await alreadyEvaluated("wr:eval6:", listings.map((l) => l.postId));
 
   for (const l of listings) {
     const wk = watchKey(l);
@@ -807,14 +859,17 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || excludedListing("reddit", l.title) || ACCOUNT_BLOCKLIST.test(l.user)) continue;
 
-    const evalKey = `wr:eval5:${l.postId}`;
+    const evalKey = `wr:eval6:${l.postId}`;
     if (done.has(l.postId)) continue;
     evaluated++;
     judged.push(dealId);
     const allowName = MICRO.test(l.title) || l.price <= opts.collectionMax; // any brand up to the collection budget gets comps from the same model
     const comp = await compOf(l.title, l.user, allowName);
     await redis().set(evalKey, 1, { ex: 12 * 3600 });
-    if (!comp) continue;
+    if (!comp) {
+      if (worthPricing(l, opts)) deals.push(unpricedDeal(l, dealId));
+      continue;
+    }
     // Under 30% of comps is a part/accessory the filter missed, a typo, or a scam — never a real deal.
     if (l.price < 0.3 * comp.ask) continue;
     // Cheap pre-check (no history yet): could this be anything at all?

@@ -209,9 +209,9 @@ export async function reviewDeal(d: Deal): Promise<AiReview | null> {
   }
 }
 
-/** Deals never reviewed, re-priced since, or reviewed under older instructions. */
+/** Deals never reviewed, re-priced since, or reviewed under older instructions. Unpriced posts have nothing to judge, so they cost nothing. */
 export function needsReview(d: Deal): boolean {
-  return Boolean(d.kind) && (!d.ai || d.ai.price !== d.price || d.ai.v !== PROMPT_VERSION);
+  return Boolean(d.kind) && d.kind !== "unpriced" && (!d.ai || d.ai.price !== d.price || d.ai.v !== PROMPT_VERSION);
 }
 
 /**

@@ -64,7 +64,7 @@ export function suggestedOffer(price: number, ageTier: AgeTier): { pct: number; 
   return { pct, offer: Math.max(1, Math.round(price * (1 - pct))) };
 }
 
-/** Median of what other sellers ask. Flips store the scanner's lower guess in `median`, so read it from the basis. */
+/** Median of what other sellers ask (0 when nothing compares). Flips store the scanner's lower guess in `median`, so read it from the basis. */
 export function medianAsk(deal: Deal): number {
   const m = deal.compBasis?.match(/median ask \$(\d+)/);
   return m ? Number(m[1]) : deal.median;

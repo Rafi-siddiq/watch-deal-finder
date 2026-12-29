@@ -14,7 +14,7 @@ import { historyFor, productKey, summarizeHistory, trapPenalty, trapsFor, type S
 
 const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const HOUR = 3_600_000;
-const KINDS = ["fresh", "lowball", "cheap", "micro", "collection"] as const;
+const KINDS = ["fresh", "lowball", "cheap", "micro", "collection", "unpriced"] as const;
 
 export interface RpcMessage {
   jsonrpc: "2.0";
@@ -39,7 +39,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: [...KINDS], description: "Only this kind of deal." },
+        kind: { type: "string", enum: [...KINDS], description: "Only this kind of deal. \"unpriced\" posts have no price comparison, so they only come back when asked for." },
         source: { type: "string", enum: ["reddit", "ebay"] },
         query: { type: "string", description: "Words that must all appear in the title, e.g. \"tudor prince\"." },
         maxPrice: { type: "number", description: "Highest ask in USD." },
@@ -225,7 +225,7 @@ function summary(d: Deal, now: number) {
     source: d.source,
     title: d.title,
     price: d.price,
-    resale: d.median,
+    resale: d.median || undefined,
     pctOfResale: pctOf(d),
     estNet: d.estimatedNetProfit,
     maxOffer: d.maxOffer || undefined,
@@ -262,7 +262,7 @@ export function findDeals(deals: Deal[], args: Record<string, unknown>, now = Da
   const hideSkipped = args.hideSkipped !== false;
 
   const hits = deals.filter((d) => {
-    if (kind && d.kind !== kind) return false;
+    if (kind ? d.kind !== kind : d.kind === "unpriced") return false;
     if (source && d.source !== source) return false;
     if (maxPrice !== undefined && d.price > maxPrice) return false;
     if (maxCaseMm !== undefined && (d.caseMm === undefined ? args.strictSize === true : d.caseMm > maxCaseMm)) return false;

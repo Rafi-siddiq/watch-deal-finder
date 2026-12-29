@@ -20,6 +20,10 @@ for (const [title, want] of [
   ["Oris Big Crown Pointer Date 7550 automatic watch 1998", ["big", "crown", "pointer"]],
   ["***REDUCED*** Traska Commuter 36 Date | Mint Green | $455 Shipped CONUS...Full Kit", ["commuter"]],
   ["Christopher Ward C63 Sealander 36mm", ["c63", "sealander"]],
+  ["Lorier Neptune Series IV", ["neptune"]],
+  ["REDUCED - Seiko 6139-8000 Speedtimer Proof/Proof", []],
+  ["Sinn 556i RS Full Kit - Card Dated Sept 2022", ["556i", "rs"]],
+  ["Baume & Mercier Riviera Ref 65605 Automatic 43mm", []],
 ] as const) eq(title, modelWords(title).model, want);
 
 for (const [title, other, want] of [

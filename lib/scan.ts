@@ -191,7 +191,7 @@ const ARCHIVE_CHECKS_PER_RUN = 60;
  */
 async function dropSoldReddit(deals: Deal[], deadline: number): Promise<number> {
   const due = deals
-    .filter((d) => d.source === "reddit" && d.seller && Date.now() - (d.archiveCheckedAt || 0) > ARCHIVE_RECHECK_MS)
+    .filter((d) => d.source === "reddit" && d.kind !== "unpriced" && d.seller && Date.now() - (d.archiveCheckedAt || 0) > ARCHIVE_RECHECK_MS)
     .sort((a, b) => (a.archiveCheckedAt || 0) - (b.archiveCheckedAt || 0))
     .slice(0, ARCHIVE_CHECKS_PER_RUN);
   const byPost = new Map<string, Deal[]>();

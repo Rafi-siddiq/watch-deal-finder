@@ -27,6 +27,8 @@ const DEALS_KEY = "deals:store"; // hash: field = "{source}:{id}" -> Deal JSON
 // Caps returned to the dashboard, per source, so a flood of eBay finds can't push out
 // older Reddit lowball targets (a full sweep finds ~270 Reddit deals).
 const DEALS_MAX: Record<string, number> = { reddit: 320, ebay: 120 };
+/** Posts with no price comparison have their own cap, so they can't push out priced deals. */
+const UNPRICED_MAX = 200;
 // Scanner deals are re-confirmed every 12h while the post is live (or reposted) and
 // eBay items are re-checked every 6h, so one unseen for 7 days is gone.
 const WR_PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -47,7 +49,7 @@ function oldResale(d: Deal): boolean {
 function silentTooLong(d: Deal, now: number): boolean {
   if (d.source !== "reddit" || !d.lastPostedAt) return false;
   if (d.checkedUpAt && now - d.checkedUpAt < 2 * DAY) return false; // you saw it still for sale
-  return now - d.lastPostedAt > (sellsFast(d) ? 1.5 : 14) * DAY;
+  return now - d.lastPostedAt > (d.kind === "unpriced" ? 4 : sellsFast(d) ? 1.5 : 14) * DAY;
 }
 
 function seenKey(source: string, id: string): string {
@@ -197,7 +199,11 @@ export async function getDeals(): Promise<Deal[]> {
   const skipped = (d: Deal) => (d.ai?.verdict === "skip" ? 1 : 0);
   keep.sort((a, b) => skipped(a) - skipped(b) || (b.foundAt || 0) - (a.foundAt || 0));
   const taken: Record<string, number> = {};
-  const capped = keep.filter((d) => (taken[d.source] = (taken[d.source] ?? 0) + 1) <= (DEALS_MAX[d.source] ?? 120));
+  const capped = keep.filter((d) => {
+    const group = d.kind === "unpriced" ? "unpriced" : d.source;
+    taken[group] = (taken[group] ?? 0) + 1;
+    return taken[group] <= (group === "unpriced" ? UNPRICED_MAX : DEALS_MAX[group] ?? 120);
+  });
   return capped.sort((a, b) => (b.foundAt || 0) - (a.foundAt || 0));
 }
 

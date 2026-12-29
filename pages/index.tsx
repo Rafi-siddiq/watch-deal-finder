@@ -28,18 +28,19 @@ const VIEWS: { key: View; label: string }[] = [
 ];
 
 /** Filters on the Deals page. */
-type Tab = "all" | "flips" | "cheap" | "lowball" | "micro" | "collection";
+type Tab = "all" | "flips" | "cheap" | "lowball" | "micro" | "collection" | "unpriced";
 const TABS: { key: Tab; label: string; blurb: string }[] = [
-  { key: "all", label: "All", blurb: "Everything the scanner is tracking on Reddit and eBay." },
+  { key: "all", label: "All", blurb: "Every deal the scanner is tracking on Reddit and eBay." },
   { key: "flips", label: "Flips", blurb: "Priced well under what others ask. Check sold prices before you message." },
   { key: "cheap", label: "Under $1,500", blurb: "Cheaper watches priced under what others ask, or listed 2+ weeks and open to an offer." },
   { key: "lowball", label: "Lowball", blurb: "Listed 3+ weeks, so the seller may take less. Check sold prices to set your offer." },
   { key: "micro", label: "Microbrands", blurb: "Traska, Kuoe, Lorier, Baltic, Farer and others, 10% or more under similar listings or open to a low offer." },
   { key: "collection", label: "Collection", blurb: "Under 40mm, within your collection budget, and 10% or more below what others ask." },
+  { key: "unpriced", label: "No price yet", blurb: "Reddit posts from the last 4 days under $2,000, from brands you know, with too few listings to compare. Not deals until you check the price." },
 ];
 
 function tabOf(d: Deal): Exclude<Tab, "all"> {
-  if (d.kind === "lowball" || d.kind === "micro" || d.kind === "cheap" || d.kind === "collection") return d.kind;
+  if (d.kind === "lowball" || d.kind === "micro" || d.kind === "cheap" || d.kind === "collection" || d.kind === "unpriced") return d.kind;
   return "flips";
 }
 
@@ -62,6 +63,11 @@ function postedAt(d: Deal): number {
 function byNewest(a: Deal, b: Deal): number {
   return postedAt(b) - postedAt(a) || b.score - a.score;
 }
+
+/** Highest asking price to show. 0 is any price. */
+const PRICE_CAPS = [500, 1000, 1500, 2000, 3000, 0];
+const DEFAULT_CAP = 2000;
+const CAP_KEY = "wdf:maxPrice";
 
 /** Deals shown per filter before "Show more". */
 const TOP_N = 24;
@@ -97,6 +103,7 @@ export default function Dashboard() {
   const [showHidden, setShowHidden] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [sort, setSort] = useState<Sort>("newest");
+  const [cap, setCap] = useState(DEFAULT_CAP);
   /** Previous visit time; deals the site found after it get a NEW badge (0 = first visit, no badges). */
   const [lastVisit, setLastVisit] = useState(0);
   const [scanning, setScanning] = useState(false);
@@ -148,7 +155,7 @@ export default function Dashboard() {
         setScanNote(summary);
 
         // Claude reviews whatever is new or re-priced (no-op when AI review isn't set up).
-        if (next.some((d) => d.kind && (!d.ai || d.ai.price !== d.price))) {
+        if (next.some((d) => d.kind && d.kind !== "unpriced" && (!d.ai || d.ai.price !== d.price))) {
           setScanNote(`${summary} Claude is reviewing…`);
           const rv = await fetch("/api/review", { method: "POST" }).then((r) => r.json()).catch(() => null);
           if (rv?.ok && rv.enabled) {
@@ -201,6 +208,8 @@ export default function Dashboard() {
           try {
             const savedSort = localStorage.getItem(SORT_KEY);
             if (savedSort === "best" || savedSort === "newest") setSort(savedSort);
+            const savedCap = localStorage.getItem(CAP_KEY);
+            if (savedCap !== null && PRICE_CAPS.includes(Number(savedCap))) setCap(Number(savedCap));
             const savedCosts = JSON.parse(localStorage.getItem(COSTS_KEY) || "null") as Partial<ResaleCosts> | null;
             if (savedCosts) setCosts({ ...DEFAULT_COSTS, ...savedCosts });
             setLastVisit(Number(localStorage.getItem(VISIT_KEY)) || 0);
@@ -222,6 +231,16 @@ export default function Dashboard() {
     setShowAll(false);
     try {
       localStorage.setItem(SORT_KEY, s);
+    } catch {
+      /* storage blocked */
+    }
+  }
+
+  function pickCap(n: number) {
+    setCap(n);
+    setShowAll(false);
+    try {
+      localStorage.setItem(CAP_KEY, String(n));
     } catch {
       /* storage blocked */
     }
@@ -304,24 +323,27 @@ export default function Dashboard() {
   }
 
   const q = search.trim().toLowerCase();
-  const matches = useMemo(
+  const found = useMemo(
     () => deals.filter((d) => q === "" || `${d.brand} ${d.model} ${d.title} ${d.seller ?? ""}`.toLowerCase().includes(q)),
     [deals, q]
   );
+  const matches = useMemo(() => found.filter((d) => !cap || d.price <= cap), [found, cap]);
 
   const counts = useMemo(() => {
-    const c: Record<Tab, number> = { all: 0, flips: 0, cheap: 0, lowball: 0, micro: 0, collection: 0 };
+    const c: Record<Tab, number> = { all: 0, flips: 0, cheap: 0, lowball: 0, micro: 0, collection: 0, unpriced: 0 };
     for (const d of matches) {
       if (hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip") continue;
       c[tabOf(d)]++;
-      c.all++;
+      if (d.kind !== "unpriced") c.all++;
     }
     return c;
   }, [matches, hidden]);
 
-  const inTab = useMemo(() => (tab === "all" ? matches : matches.filter((d) => tabOf(d) === tab)), [matches, tab]);
+  const inTab = useMemo(() => (tab === "all" ? matches.filter((d) => d.kind !== "unpriced" || q !== "") : matches.filter((d) => tabOf(d) === tab)), [matches, tab, q]);
   // Tucked away: deals you hid, and deals Claude reviewed as "skip".
   const isTucked = (d: Deal) => hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip";
+  /** Deals this filter would show at any price. */
+  const overCap = found.length === matches.length ? 0 : found.filter((d) => d.price > cap && !isTucked(d) && (tab === "all" ? d.kind !== "unpriced" : tabOf(d) === tab)).length;
   const hiddenInTab = inTab.filter((d) => hidden.has(`${d.source}:${d.id}`)).length;
   const skippedInTab = inTab.filter((d) => d.ai?.verdict === "skip" && !hidden.has(`${d.source}:${d.id}`)).length;
   /** What is known about each deal's price, worked out once per load or save. */
@@ -470,7 +492,7 @@ export default function Dashboard() {
 
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                  <h2 className="text-[26px] font-semibold leading-tight tracking-tight">{loading ? "Deals" : `${rows.length} ${rows.length === 1 ? "deal" : "deals"}`}</h2>
+                  <h2 className="text-[26px] font-semibold leading-tight tracking-tight">{loading ? "Deals" : `${rows.length} ${tab === "unpriced" ? "post" : "deal"}${rows.length === 1 ? "" : "s"}`}</h2>
                   <p className="mt-1 text-[14px] text-muted">
                     {lastScan ? `Updated ${lastScan}.` : ""}
                     {newInTab > 0 && <span className="text-brand"> {newInTab} new since your last visit.</span>}
@@ -494,15 +516,18 @@ export default function Dashboard() {
                     </button>
                   ))}
                 </div>
+                <select value={cap} onChange={(e) => pickCap(Number(e.target.value))} aria-label="Highest price" className="h-9 shrink-0 bg-background text-[14px] font-medium">
+                  {PRICE_CAPS.map((n) => <option key={n} value={n}>{n ? `Under ${fmtMoney(n)}` : "Any price"}</option>)}
+                </select>
                 <select value={sort} onChange={(e) => pickSort(e.target.value as Sort)} aria-label="Sort deals" className="h-9 shrink-0 bg-background text-[14px] font-medium">
                   <option value="newest">Newest</option>
                   <option value="best">Best first</option>
                 </select>
               </div>
               {tab !== "all" && <p className="mt-3 text-[14px] text-muted">{activeTab.blurb}</p>}
-              <p className="mt-3 text-[13px] text-muted">
+              {tab !== "unpriced" && <p className="mt-3 text-[13px] text-muted">
                 <span className="font-medium text-success">Proven</span>: 3+ sales you saved. <span className="font-medium text-foreground">Likely</span>: 8+ asking prices for that reference, or your Chrono24 check. <span className="font-medium text-foreground">Rough</span>: check before buying. Proven flips come first.
-              </p>
+              </p>}
 
               <div className="mt-6">
                 {loading ? (
@@ -548,6 +573,7 @@ export default function Dashboard() {
                   {visibleRows.length < rows.length && (
                     <button onClick={() => setShowAll(true)} className={btn.secondary}>Show {rows.length - visibleRows.length} more</button>
                   )}
+                  {overCap > 0 && <button onClick={() => pickCap(0)} className={btn.quiet}>Show {overCap} over {fmtMoney(cap)}</button>}
                   {hiddenInTab + skippedInTab > 0 && (
                     <button onClick={() => setShowHidden((v) => !v)} className={btn.quiet}>
                       {showHidden ? "Put them away again" : `Show ${[hiddenInTab && `${hiddenInTab} you hid`, skippedInTab && `${skippedInTab} Claude skipped`].filter(Boolean).join(" and ")}`}

@@ -41,6 +41,7 @@ function figures(d: Deal, resale: Resale | null, costs: ResaleCosts): Figure[] {
     const profit = profitAt(resale.price, d.price, costs);
     return [ask, { label: resale.capped ? "Chrono24 low" : "Sold for", value: fmtMoney(resale.price) }, { label: resale.capped ? "Profit at most" : "Your profit", value: fmtMoney(profit), tone: profit >= costs.profit ? "text-success" : profit > 0 ? "text-warning" : "text-danger" }];
   }
+  if (d.kind === "unpriced") return [ask, { label: "Others ask", value: "Unknown" }];
   const others = medianAsk(d);
   const under = Math.round((1 - d.price / others) * 100);
   return [ask, { label: "Others ask", value: fmtMoney(others) }, { label: under >= 0 ? "Below others" : "Above others", value: `${Math.abs(under)}%` }];
@@ -94,9 +95,9 @@ function Seller({ d }: { d: Deal }) {
         <span className={d.trades < 3 ? "text-warning" : "text-muted"}>
           with {d.trades} trade{d.trades === 1 ? "" : "s"}
         </span>
-      ) : (
-        <span className="text-muted">with {(d.sellerPosts ?? 0) >= 200 ? "200+" : d.sellerPosts} posts</span>
-      )}
+      ) : d.sellerPosts !== undefined ? (
+        <span className="text-muted">with {d.sellerPosts >= 200 ? "200+" : d.sellerPosts} posts</span>
+      ) : null}
     </span>
   );
 }
@@ -212,7 +213,7 @@ export default function DealPanel({
             <Figures items={figures(d, resale, costs)} />
 
             <p className="mt-3 text-[14px] text-muted">
-              <span className="font-medium text-foreground">{LEVEL[level]} price. </span>
+              {(d.kind !== "unpriced" || level !== "rough") && <span className="font-medium text-foreground">{LEVEL[level]} price. </span>}
               {resale?.capped ? (
                 <>
                   <span className="font-medium text-foreground">Pay at most {fmtMoney(limit ?? 0)}. </span>
@@ -230,6 +231,8 @@ export default function DealPanel({
                   From {typical.n} {typical.venue ? `${venueLabel(typical.venue)} ` : ""}sale{typical.n === 1 ? "" : "s"} you saved for {comp.label}, {fmtMoney(typical.low)} to {fmtMoney(typical.high)}.
                   {compWarnings.length > 0 && <span className="text-warning"> {compWarnings.join(". ")}.</span>}
                 </>
+              ) : d.kind === "unpriced" ? (
+                "Too few listings of this exact watch to compare with. Check sold prices or Chrono24 before you offer."
               ) : (
                 <>
                   {d.compCount ? `Compared with ${d.compCount} asking price${d.compCount === 1 ? "" : "s"}` : "Compared with a typical asking price"}

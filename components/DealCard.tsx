@@ -13,6 +13,7 @@ function signal(d: Deal, resale: Resale | null, costs: ResaleCosts): { text: str
       ? { text: `Make ${resale.capped ? "up to " : ""}${fmtMoney(profit)}`, tone: profit >= costs.profit ? "text-success" : "text-warning" }
       : { text: `Lose ${fmtMoney(-profit)}`, tone: "text-danger" };
   }
+  if (d.kind === "unpriced") return { text: "No price yet", tone: "text-muted" };
   const under = Math.round((1 - d.price / medianAsk(d)) * 100);
   return { text: under > 0 ? `${under}% below others` : "Same as others", tone: "text-muted" };
 }
@@ -27,7 +28,7 @@ export default function DealCard({ deal: d, href, dim, resale, level, costs, isN
         <span className="relative block overflow-hidden rounded-xl">
           <Photo url={d.imageUrl} className="transition-transform duration-300 group-hover:scale-[1.03]" />
           {isNew && <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-0.5 text-[12px] font-medium text-on-brand">New</span>}
-          <span className={`absolute right-2 top-2 rounded-full px-2 py-0.5 text-[12px] font-medium shadow-sm ${level === "proven" ? "bg-success text-background" : `bg-background ${level === "likely" ? "text-foreground" : "text-muted"}`}`}>{LEVEL[level]}</span>
+          {(d.kind !== "unpriced" || level !== "rough") && <span className={`absolute right-2 top-2 rounded-full px-2 py-0.5 text-[12px] font-medium shadow-sm ${level === "proven" ? "bg-success text-background" : `bg-background ${level === "likely" ? "text-foreground" : "text-muted"}`}`}>{LEVEL[level]}</span>}
         </span>
         <span className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-2">
           <span className="text-[17px] font-semibold tabular-nums tracking-tight">{fmtMoney(d.price)}</span>

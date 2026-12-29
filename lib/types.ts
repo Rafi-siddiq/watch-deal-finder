@@ -107,8 +107,9 @@ export interface Deal {
    * "collection": personal-collection pick (under 40mm, under the collection budget, below comps).
    * "micro": popular microbrand priced under comps, or sitting long enough for a ~$200 lowball.
    * "cheap": under CHEAP_MAX_PRICE, $150+ profit at asking, or stale with an offer that nets $250.
+   * "unpriced": a known brand inside the collection budget, but nothing to compare its price with yet.
    */
-  kind?: "fresh" | "lowball" | "collection" | "micro" | "cheap";
+  kind?: "fresh" | "lowball" | "collection" | "micro" | "cheap" | "unpriced";
   /** Case size parsed from the title, when stated. */
   caseMm?: number;
   sub?: "Watchexchange" | "watch_swap";
