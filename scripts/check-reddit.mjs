@@ -85,16 +85,34 @@ async function fetchFeed(rss) {
   return null;
 }
 
+/**
+ * Can we see Reddit at all? In December 2026 it began answering 404 for every page, even the
+ * subreddit's own feed, and each live deal was hidden as "removed". A 404 on a post only
+ * means it is gone while this feed still loads.
+ */
+async function redditVisible() {
+  const r = await fetchFeed("https://www.reddit.com/r/Watchexchange/new/.rss?limit=5").catch(() => null);
+  const ok = Boolean(r && r.status === 200 && /<entry>/.test(r.xml));
+  if (r) await sleep(r.waitMs);
+  return ok;
+}
+
 const postIdOf = (url) => (url.match(/comments\/([a-z0-9]+)/i) || [])[1];
 
+/** Sends results to the site. False when Reddit has stopped answering, so nothing was sent. */
 async function report(results) {
-  if (!results.length) return;
+  if (!results.length) return true;
+  if (results.some((r) => r.status === "removed") && !(await redditVisible())) {
+    console.log(`Reddit stopped answering; ${results.length} results thrown away`);
+    return false;
+  }
   const res = await fetch(`${APP_URL}/api/cron/reddit-status`, {
     method: "POST",
     headers: { ...auth, "Content-Type": "application/json" },
     body: JSON.stringify({ results }),
   });
   console.log(`reported ${results.length}: ${res.status} ${await res.text()}`);
+  return true;
 }
 
 const qRes = await fetch(`${APP_URL}/api/cron/reddit-queue`, { headers: auth });
@@ -104,6 +122,11 @@ if (!qRes.ok) {
 }
 const { queue } = await qRes.json();
 console.log(`${queue.length} Reddit deals in the queue`);
+
+if (!(await redditVisible())) {
+  console.log("Reddit is not answering this checker, so no deal was checked or changed.");
+  process.exit(0);
+}
 
 let sold;
 try {
@@ -133,8 +156,9 @@ for (const item of queue.filter((q) => !sold.has(postIdOf(q.url)))) {
   console.log(`${verdict.status.padEnd(7)} ${item.kind ?? ""} ${item.url} trades=${verdict.trades ?? "?"}`);
   pending.push({ id: item.id, ...verdict });
   if (pending.length >= 5) {
-    await report(pending);
+    const sent = await report(pending);
     pending = [];
+    if (!sent) break;
   }
   await sleep(r.waitMs);
 }

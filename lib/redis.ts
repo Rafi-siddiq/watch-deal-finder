@@ -129,18 +129,21 @@ export async function removeDeals(source: string, ids: string[]): Promise<void> 
 
 const SOLD_MARK_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-/** User says it sold: remove it and keep the scanner from re-adding it for 30 days. */
-export async function markSold(source: string, id: string): Promise<void> {
-  await redis().set(`sold:${dealField(source, id)}`, 1, { ex: SOLD_MARK_TTL_SECONDS });
+/** Sold, says the user or the Reddit checker: remove it and keep the scanner from re-adding it for 30 days. */
+export async function markSold(source: string, id: string, by: "user" | "checker" = "user"): Promise<void> {
+  await redis().set(`sold:${dealField(source, id)}`, by, { ex: SOLD_MARK_TTL_SECONDS });
   await removeDeals(source, [id]);
 }
 
-/** Of these deals, the ones the user marked sold. */
+/**
+ * Of these deals, the ones marked sold. Reddit marks saved as a plain 1 don't count: until
+ * 2026-12-29 the checker wrote those for live posts too (see redditVisible in scripts/check-reddit.mjs).
+ */
 export async function soldMarked(deals: Deal[]): Promise<Set<string>> {
   if (deals.length === 0) return new Set();
   const fields = deals.map((d) => dealField(d.source, d.id));
-  const marks = await redis().mget<(number | null)[]>(...fields.map((f) => `sold:${f}`));
-  return new Set(fields.filter((_, i) => marks[i]));
+  const marks = await redis().mget<(string | number | null)[]>(...fields.map((f) => `sold:${f}`));
+  return new Set(fields.filter((f, i) => marks[i] && !(f.startsWith("reddit:") && Number(marks[i]) === 1)));
 }
 
 /**

@@ -24,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const d = byId.get(r.id);
     if (!d) continue;
     if (r.status === "sold" || r.status === "removed") {
-      await markSold("reddit", d.id);
+      await markSold("reddit", d.id, "checker");
       removed++;
     } else if (r.status === "open") {
       const now = Date.now();
