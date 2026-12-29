@@ -1,4 +1,4 @@
-import { searchEbayLive } from "./ebay";
+import { searchEbayLive, searchEbayAuctions } from "./ebay";
 import type { Deal } from "./types";
 import { parseWhen, searchListings } from "./watchrecon";
 import { fetchPostInfo, soldPosts } from "./postItems";
@@ -84,8 +84,10 @@ const TOOLS = [
         days: { type: "number", description: "Reddit look-back in days, default 7, max 30." },
         minPrice: { type: "number" },
         maxPrice: { type: "number", description: "USD; for eBay this is price plus shipping." },
-        sources: { type: "array", items: { type: "string", enum: ["reddit", "ebay"] }, description: "Default both." },
+        sources: { type: "array", items: { type: "string", enum: ["reddit", "ebay", "ebay_auctions"] }, description: "Default reddit + ebay. Add ebay_auctions for live auctions, soonest-ending first (current bid, bid count, hours left)." },
         limit: { type: "number", description: "Max results per source, default 10, max 25." },
+        maxEndHours: { type: "number", description: "ebay_auctions only: only auctions ending within this many hours (default 48)." },
+        noBidsOnly: { type: "boolean", description: "ebay_auctions only: only auctions with zero bids." },
       },
       required: ["query"],
       additionalProperties: false,
@@ -310,10 +312,13 @@ export async function liveSearch(args: Record<string, unknown>, now = Date.now()
   const sources = Array.isArray(args.sources) && args.sources.length ? args.sources.map(String) : ["reddit", "ebay"];
   const errors: string[] = [];
 
-  const [recent, history, ebay] = await Promise.all([
+  const [recent, history, ebay, ebayAuctions] = await Promise.all([
     sources.includes("reddit") ? searchListings(query, { days, priceMin: minPrice, priceMax: maxPrice }).catch((e) => (errors.push(`reddit: ${e.message}`), [])) : [],
     searchListings(query, { days: 0, pages: 2 }).catch((e) => (errors.push(`comps: ${e.message}`), [])),
     sources.includes("ebay") ? searchEbayLive(query, { minPrice, maxPrice, limit }).catch((e) => (errors.push(`ebay: ${e.message}`), [])) : [],
+    sources.includes("ebay_auctions")
+      ? searchEbayAuctions(query, { minPrice, maxPrice, limit, maxEndHours: num(args.maxEndHours), noBidsOnly: args.noBidsOnly === true }).catch((e) => (errors.push(`ebay_auctions: ${e.message}`), []))
+      : [],
   ]);
 
   // Posts with no title price (most multi-watch "collection" posts): price them from the seller's comment.
@@ -366,6 +371,7 @@ export async function liveSearch(args: Record<string, unknown>, now = Date.now()
       uslUrl: `https://www.reddit.com/r/UniversalScammerList/wiki/database/${l.user.toLowerCase()}`,
     })),
     ebay: ebay.map((e) => ({ ...e, pctOfMedian: pct(e.total) })),
+    ebayAuctions: sources.includes("ebay_auctions") ? ebayAuctions.map((a) => ({ ...a, pctOfMedian: pct(a.total) })) : undefined,
     errors: errors.length ? errors : undefined,
   };
 }

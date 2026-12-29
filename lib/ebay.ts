@@ -70,6 +70,11 @@ interface BrowseItem {
   itemId: string;
   title: string;
   price?: { value?: string; currency?: string };
+  /** Auctions only: the current high bid (price can be the start price). */
+  currentBidPrice?: { value?: string; currency?: string };
+  bidCount?: number;
+  itemEndDate?: string;
+  buyingOptions?: string[];
   itemWebUrl: string;
   itemCreationDate?: string;
   leafCategoryIds?: string[];
@@ -90,12 +95,18 @@ export interface EbayFetchResult {
 }
 
 /** One Browse search for a brand term. Returns the raw Response (may be !ok). */
-async function ebaySearch(term: string, token: string, limitPerTerm: number): Promise<Response> {
+async function ebaySearch(
+  term: string,
+  token: string,
+  limitPerTerm: number,
+  mode: "fixed" | "auction" = "fixed",
+): Promise<Response> {
   const params = new URLSearchParams({
     q: term,
     category_ids: WRISTWATCH_CATEGORY,
-    filter: "buyingOptions:{FIXED_PRICE}",
-    sort: "newlyListed",
+    filter: mode === "auction" ? "buyingOptions:{AUCTION}" : "buyingOptions:{FIXED_PRICE}",
+    // Auctions: soonest to end first (that is where the cheap closes are).
+    sort: mode === "auction" ? "endingSoonest" : "newlyListed",
     limit: String(limitPerTerm),
   });
   return fetchWithBackoff(`${BROWSE_SEARCH}?${params}`, {
@@ -237,6 +248,72 @@ export async function searchEbayLive(query: string, opts: { minPrice?: number; m
       };
     })
     .filter((i) => Number.isFinite(i.price) && i.total >= (opts.minPrice ?? 0) && i.total <= (opts.maxPrice ?? Infinity))
+    .slice(0, opts.limit ?? 20);
+}
+
+export interface EbayAuctionItem {
+  title: string;
+  /** Current high bid (or the start price while there are no bids). */
+  currentBid: number;
+  shipping?: number;
+  /** currentBid + shipping. */
+  total: number;
+  bids: number;
+  endsInHours?: number;
+  endsAt?: string;
+  condition?: string;
+  seller?: string;
+  sellerFeedback?: number;
+  sellerPositivePct?: number;
+  country?: string;
+  url: string;
+}
+
+/**
+ * Live eBay auctions in Wristwatches, ending soonest first. Browse returns only
+ * the current bid, not a final price, so treat the bid as a floor: the close is
+ * usually higher, mostly in the last minutes. maxEndHours keeps it to auctions
+ * ending soon (default 48h).
+ */
+export async function searchEbayAuctions(
+  query: string,
+  opts: { minPrice?: number; maxPrice?: number; limit?: number; maxEndHours?: number; noBidsOnly?: boolean },
+): Promise<EbayAuctionItem[]> {
+  const token = await getToken();
+  const res = await ebaySearch(query, token, 100, "auction");
+  if (!res.ok) throw new Error(`eBay auction search ${res.status} ${await safeText(res)}`);
+  const json = (await res.json()) as { itemSummaries?: BrowseItem[] };
+  const now = Date.now();
+  const maxEnd = opts.maxEndHours ?? 48;
+  return (json.itemSummaries ?? [])
+    .map((it): EbayAuctionItem => {
+      const currentBid = Number(it.currentBidPrice?.value ?? it.price?.value);
+      const shipping = shippingOf(it);
+      const end = it.itemEndDate ? Date.parse(it.itemEndDate) : NaN;
+      return {
+        title: it.title,
+        currentBid,
+        shipping,
+        total: currentBid + (shipping ?? 0),
+        bids: it.bidCount ?? 0,
+        endsInHours: Number.isFinite(end) ? Math.round(((end - now) / 3_600_000) * 10) / 10 : undefined,
+        endsAt: it.itemEndDate,
+        condition: it.condition,
+        seller: it.seller?.username,
+        sellerFeedback: it.seller?.feedbackScore,
+        sellerPositivePct: it.seller?.feedbackPercentage ? Number(it.seller.feedbackPercentage) : undefined,
+        country: it.itemLocation?.country,
+        url: it.itemWebUrl.replace(/\?.*$/, ""),
+      };
+    })
+    .filter(
+      (i) =>
+        Number.isFinite(i.currentBid) &&
+        i.total >= (opts.minPrice ?? 0) &&
+        i.total <= (opts.maxPrice ?? Infinity) &&
+        (i.endsInHours === undefined || (i.endsInHours >= 0 && i.endsInHours <= maxEnd)) &&
+        (!opts.noBidsOnly || i.bids === 0),
+    )
     .slice(0, opts.limit ?? 20);
 }
 
