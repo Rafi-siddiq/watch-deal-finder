@@ -83,6 +83,7 @@ eq("own sales add up", c.venues.mine?.sales.map((s) => s.price), [1500, 1550]);
 eq("own sale does not hide stale eBay prices", compFlags(mergeSales(five(90), "ref:1", "x", "mine", at(1500))!, now).length, 1);
 
 eq("max pay on Chrono24", maxPay(1400, DEFAULT_COSTS), 1120);
+eq("watch sold on its bracelet is kept", parseSoldPaste("Research products\nVintage Omega Seamaster 166.010 w 1502/11 Beads of Rice Bracelet\n, preview full size image\nVintage Omega Seamaster 166.010 w 1502/11 Beads of Rice Bracelet\nEdit\n\n$1,009.00\nAuction\n$20.00\n0% Free shipping\n1\n$1,009.00\n2\nDec 27, 2026", { ref: "166.010" })[0].include, true);
 eq("HydroConquest loses money at its real sold price", profitAt(1016, 1341, DEFAULT_COSTS), -426);
 eq("max pay on eBay", maxPay(1400, { ...DEFAULT_COSTS, sellOn: "ebay", feePct: 15 }), 1005);
 eq("max pay floor", maxPay(100, DEFAULT_COSTS), 0);

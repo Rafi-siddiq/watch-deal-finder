@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Head from "next/head";
+import { useRouter } from "next/router";
 import type { Deal } from "@/lib/types";
 import type { CurrentDrop, DropEvent } from "@/lib/drops";
-import DealRow from "@/components/DealRow";
+import DealCard from "@/components/DealCard";
+import DealPanel from "@/components/DealPanel";
 import DropsPanel from "@/components/DropsPanel";
 import type { SavedComp } from "@/lib/comps/types";
 import { findComp } from "@/lib/comps/key";
 import { DEFAULT_COSTS, type ResaleCosts } from "@/lib/comps/maxPay";
 import SoldPrices from "@/components/SoldPrices";
 import { fmtMoney, fmtWhen, maybeSold } from "@/components/dealUtils";
-import { btn, field } from "@/components/ui";
+import { btn, field, pill } from "@/components/ui";
 
 /** The three pages of the site. */
 type View = "deals" | "sold" | "drops";
@@ -56,7 +58,9 @@ function byNewest(a: Deal, b: Deal): number {
 }
 
 /** Deals shown per filter before "Show more". */
-const TOP_N = 20;
+const TOP_N = 24;
+
+const GRID = "grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-9 lg:grid-cols-4";
 
 const HIDDEN_KEY = "wdf:hidden";
 const TAB_KEY = "wdf:tab";
@@ -91,9 +95,13 @@ export default function Dashboard() {
   const [lastVisit, setLastVisit] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState("");
-  const [view, setView] = useState<View>("deals");
-  /** The deal the Sold prices page was opened from. */
-  const [soldFor, setSoldFor] = useState<Deal | null>(null);
+  // The page and the open deal live in the address, so Back works and a refresh keeps your place.
+  const router = useRouter();
+  const view: View = router.query.p === "sold" || router.query.p === "drops" ? router.query.p : "deals";
+  const openKey = typeof router.query.deal === "string" ? router.query.deal : "";
+  const openDeal = openKey ? deals.find((d) => `${d.source}:${d.id}` === openKey) ?? null : null;
+  /** Set when a deal was opened from the grid, so closing it can go back instead of adding a step. */
+  const pushed = useRef(false);
   const [costs, setCosts] = useState<ResaleCosts>(DEFAULT_COSTS);
   /** Saved sold-price comps, by reference/model key (see lib/comps). */
   const [comps, setComps] = useState<Record<string, SavedComp>>({});
@@ -217,9 +225,16 @@ export default function Dashboard() {
   }
 
   function go(v: View, deal: Deal | null = null) {
-    setView(v);
-    setSoldFor(deal);
-    window.scrollTo({ top: 0 });
+    const q = new URLSearchParams();
+    if (v !== "deals") q.set("p", v);
+    if (deal) q.set("deal", `${deal.source}:${deal.id}`);
+    router.push(q.size ? `/?${q}` : "/", undefined, { shallow: true });
+  }
+
+  function closeDeal() {
+    if (pushed.current) router.back();
+    else router.replace("/", undefined, { shallow: true, scroll: false });
+    pushed.current = false;
   }
 
   const isNew = (d: Deal) => lastVisit > 0 && d.foundAt > lastVisit;
@@ -310,7 +325,7 @@ export default function Dashboard() {
       </Head>
       <div className="min-h-screen bg-background pb-[calc(5.5rem+env(safe-area-inset-bottom))] text-foreground sm:pb-12">
         <header className="z-20 border-b border-border bg-chrome sm:sticky sm:top-0">
-          <div className="mx-auto flex h-14 max-w-6xl items-center gap-8 px-4 sm:px-6">
+          <div className="mx-auto flex h-14 max-w-7xl items-center gap-8 px-4 sm:px-6">
             <h1 className="text-[17px] font-semibold tracking-tight">Watch Deals</h1>
             <nav aria-label="Pages" className="hidden h-full gap-6 sm:flex">
               {VIEWS.map((v) => (
@@ -330,13 +345,13 @@ export default function Dashboard() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 sm:pt-7">
+        <main className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 sm:pt-8">
           {scanNote && <p role="status" className="mb-4 rounded-xl bg-brand-dim px-4 py-3 text-[14px]">{scanNote}</p>}
 
           {view === "sold" && (
             <SoldPrices
-              key={soldFor ? `${soldFor.source}:${soldFor.id}` : "any"}
-              deal={soldFor}
+              key={openDeal ? openKey : "any"}
+              deal={openDeal}
               comps={comps}
               costs={costs}
               onCosts={changeCosts}
@@ -360,51 +375,47 @@ export default function Dashboard() {
                 </button>
               )}
 
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <h2 className="text-[26px] font-semibold leading-tight tracking-tight">{loading ? "Deals" : `${rows.length} ${rows.length === 1 ? "deal" : "deals"}`}</h2>
+                  <p className="mt-1 text-[14px] text-muted">
+                    {lastScan ? `Updated ${lastScan}.` : ""}
+                    {newInTab > 0 && <span className="text-brand"> {newInTab} new since your last visit.</span>}
+                  </p>
+                </div>
                 <input
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search watch, reference or seller"
+                  placeholder="Search watch or seller"
                   aria-label="Search deals"
-                  className={`${field} h-11`}
+                  className={`${field} h-11 sm:max-w-xs`}
                 />
-                <select value={sort} onChange={(e) => pickSort(e.target.value as Sort)} aria-label="Sort deals" className="h-11 shrink-0 rounded-lg border border-border bg-card px-3 text-[14px] outline-none focus:border-brand">
+              </div>
+
+              <div className="mt-5 flex items-center gap-4">
+                <div role="group" aria-label="Filter deals" className="-ml-4 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1 pl-4 [scrollbar-width:none] sm:ml-0 sm:flex-wrap sm:pl-0">
+                  {TABS.map((t) => (
+                    <button key={t.key} onClick={() => pickTab(t.key)} aria-pressed={tab === t.key} className={pill(tab === t.key)}>
+                      {t.label} <span className="font-normal tabular-nums opacity-65">{loading ? "" : counts[t.key]}</span>
+                    </button>
+                  ))}
+                </div>
+                <select value={sort} onChange={(e) => pickSort(e.target.value as Sort)} aria-label="Sort deals" className="h-9 shrink-0 bg-background text-[14px] font-medium">
                   <option value="newest">Newest</option>
                   <option value="best">Best first</option>
                 </select>
               </div>
+              {tab !== "all" && <p className="mt-3 text-[14px] text-muted">{activeTab.blurb}</p>}
 
-              <div role="group" aria-label="Filter deals" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
-                {TABS.map((t) => (
-                  <button
-                    key={t.key}
-                    onClick={() => pickTab(t.key)}
-                    aria-pressed={tab === t.key}
-                    className={`h-9 shrink-0 rounded-lg border px-3 text-[14px] font-medium transition-colors duration-150 ${
-                      tab === t.key ? "border-brand bg-brand-dim text-brand" : "border-border bg-card text-muted hover:text-foreground"
-                    }`}
-                  >
-                    {t.label} <span className="font-normal tabular-nums">{loading ? "" : counts[t.key]}</span>
-                  </button>
-                ))}
-              </div>
-              <p className="mt-3 text-[14px] text-muted">
-                {activeTab.blurb}
-                {newInTab > 0 && <span className="text-brand"> {newInTab} new since your last visit.</span>}
-                {lastScan && ` Updated ${lastScan}.`}
-              </p>
-
-              <div className="mt-4">
+              <div className="mt-6">
                 {loading ? (
-                  <div className="divide-y divide-border rounded-xl border border-border bg-card" aria-label="Loading deals">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <div key={i} className="flex gap-4 p-5" style={{ animation: "pulse-soft 1.6s ease-in-out infinite" }}>
-                        <div className="h-28 w-28 rounded-lg bg-card-hover" />
-                        <div className="flex-1 space-y-2.5 pt-1">
-                          <div className="h-4 w-2/3 rounded bg-card-hover" />
-                          <div className="h-3 w-1/3 rounded bg-card-hover" />
-                        </div>
+                  <div className={GRID} aria-label="Loading deals">
+                    {Array.from({ length: 8 }).map((_, i) => (
+                      <div key={i} style={{ animation: "pulse-soft 1.6s ease-in-out infinite" }}>
+                        <div className="aspect-[4/3] rounded-xl bg-surface" />
+                        <div className="mt-3 h-4 w-1/3 rounded bg-surface" />
+                        <div className="mt-2 h-3 w-4/5 rounded bg-surface" />
                       </div>
                     ))}
                   </div>
@@ -416,26 +427,27 @@ export default function Dashboard() {
                     note={q ? "Try a brand, a reference number, or a seller's username." : "Use Check now to pull the latest posts, or look under All."}
                   />
                 ) : (
-                  <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-                    {visibleRows.map((d) => (
-                      <DealRow
-                        key={`${d.source}:${d.id}`}
-                        deal={d}
-                        hidden={hidden.has(`${d.source}:${d.id}`)}
-                        onToggleHide={() => toggleHide(d)}
-                        onMarkSold={() => markSold(d)}
-                        comp={findComp(d, comps)}
-                        costs={costs}
-                        onSoldPrices={() => go("sold", d)}
-                        isNew={isNew(d)}
-                      />
-                    ))}
+                  <ul className={GRID} onClick={() => (pushed.current = true)}>
+                    {visibleRows.map((d) => {
+                      const key = `${d.source}:${d.id}`;
+                      return (
+                        <DealCard
+                          key={key}
+                          deal={d}
+                          href={`/?deal=${encodeURIComponent(key)}`}
+                          dim={isTucked(d) || maybeSold(d)}
+                          comp={findComp(d, comps)}
+                          costs={costs}
+                          isNew={isNew(d)}
+                        />
+                      );
+                    })}
                   </ul>
                 )}
               </div>
 
               {!loading && !error && (
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <div className="mt-10 flex flex-wrap justify-center gap-2">
                   {visibleRows.length < rows.length && (
                     <button onClick={() => setShowAll(true)} className={btn.secondary}>Show {rows.length - visibleRows.length} more</button>
                   )}
@@ -447,9 +459,25 @@ export default function Dashboard() {
                 </div>
               )}
 
-              <p className="mt-8 max-w-2xl text-[13px] leading-relaxed text-muted">
-                Asking prices usually run higher than sold prices. Profit only shows once you save sold prices for that watch. Open the post first too, since it may already be gone.
-              </p>
+              {openDeal && (
+                <DealPanel
+                  key={openKey}
+                  deal={openDeal}
+                  hidden={hidden.has(openKey)}
+                  onToggleHide={() => {
+                    toggleHide(openDeal);
+                    closeDeal();
+                  }}
+                  onMarkSold={() => {
+                    closeDeal();
+                    markSold(openDeal);
+                  }}
+                  comp={findComp(openDeal, comps)}
+                  costs={costs}
+                  onSoldPrices={() => go("sold", openDeal)}
+                  onClose={closeDeal}
+                />
+              )}
             </>
           )}
         </main>
@@ -487,7 +515,7 @@ function ViewIcon({ view }: { view: View }) {
 
 function Empty({ title, note }: { title: string; note: string }) {
   return (
-    <div className="rounded-xl border border-border bg-card px-6 py-14 text-center">
+    <div className="rounded-xl bg-surface px-6 py-14 text-center">
       <h2 className="text-[17px] font-semibold">{title}</h2>
       <p className="mx-auto mt-1 max-w-sm text-[14px] text-muted">{note}</p>
     </div>

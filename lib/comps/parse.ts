@@ -8,6 +8,8 @@ const PIECE_ONLY = /\b(?:strap|band|bracelet|box(?:es)?|case|dial|movement|bezel
 /** Accessory words also appear in real watch titles ("sapphire crystal", "leather strap"), so they
  *  only count against a title that has nothing saying it is a whole watch. */
 const ACCESSORY = /\b(?:strap|band|bracelet|links?|clasp|buckle|crystal|bezel|booklet|manual|pouch|empty box|watch box)\b/i;
+/** "with ... bracelet" / "on a strap" describes a watch and what it comes with. */
+const COMES_WITH = /(?:\bwith|\bw\/?|\bon)\s(?:\S+\s){0,5}(?:strap|band|bracelet)\b/i;
 const WHOLE_WATCH = /\b(?:watch|wristwatch|automatic|auto|quartz|chronograph|dial|\d{2}(?:\.\d)?\s?mm|full set)\b/i;
 /** Comps are for used watches; unworn ones sell higher. */
 const UNWORN = /\b(?:unworn|bnib|nos|new old stock)\b|\bnew\b(?!\s+(?:strap|band|battery|crystal|bracelet))/i;
@@ -115,7 +117,7 @@ function problemWith(title: string, ref?: string): string | undefined {
   if (NOT_WORKING.test(title)) return "Parts or not working";
   if (NOT_REAL.test(title)) return "Not genuine";
   if (LOT.test(title)) return "Lot of several";
-  if (PIECE_ONLY.test(title) || (ACCESSORY.test(title) && !WHOLE_WATCH.test(title))) return "Accessory, not a watch";
+  if (PIECE_ONLY.test(title) || (ACCESSORY.test(title) && !WHOLE_WATCH.test(title) && !COMES_WITH.test(title))) return "Accessory, not a watch";
   if (ref && !title.toLowerCase().includes(ref)) {
     const other = refTokens(title)[0];
     if (other) return `Different model (${other.toUpperCase()})`;

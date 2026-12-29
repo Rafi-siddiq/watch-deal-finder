@@ -7,7 +7,7 @@ import { compFlags, MIN_SALES, summarize, typicalPrice, type Typical } from "@/l
 import { SELL_ON, VENUES, venueLabel } from "@/lib/comps/venues";
 import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney } from "@/components/dealUtils";
-import { btn, field, LinkOut } from "@/components/ui";
+import { btn, field, LinkOut, pill } from "@/components/ui";
 
 const fmtDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -106,10 +106,10 @@ export default function SoldPrices({
   const toggle = (i: number) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, include: !r.include } : r)));
 
   return (
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-14">
       <section>
         {deal && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-brand-dim px-4 py-3">
+          <div className="mb-6 flex items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3">
             <p className="min-w-0 text-[14px]">
               <span className="block truncate font-medium">{deal.title}</span>
               <span className="text-muted">Asking {fmtMoney(deal.price)}</span>
@@ -118,7 +118,8 @@ export default function SoldPrices({
           </div>
         )}
 
-        <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+        <div>
+          <h2 className="mb-5 text-[26px] font-semibold leading-tight tracking-tight">Sold prices</h2>
           <label htmlFor="comp-watch" className="block text-[15px] font-semibold">Which watch?</label>
           <p className="mt-0.5 text-[14px] text-muted">Brand and reference number work best.</p>
           <input id="comp-watch" value={query} onChange={(e) => rename(e.target.value)} placeholder="Tudor 91450" className={`${field} mt-2.5 h-11`} />
@@ -139,9 +140,7 @@ export default function SoldPrices({
                   type="button"
                   onClick={() => setVenue(v.id)}
                   aria-pressed={venue === v.id}
-                  className={`h-10 rounded-lg border px-3 text-[14px] font-medium transition-colors duration-150 ${
-                    venue === v.id ? "border-brand bg-brand-dim text-brand" : "border-border bg-card text-muted hover:text-foreground"
-                  }`}
+                  className={pill(venue === v.id)}
                 >
                   {v.label}
                 </button>
@@ -155,7 +154,7 @@ export default function SoldPrices({
             id="comp-paste"
             value={text}
             onChange={(e) => read(e.target.value)}
-            rows={rows.length ? 3 : 7}
+            rows={rows.length ? 2 : 4}
             placeholder={venue === "mine" ? "1400, 1350" : "Paste here"}
             className={`${field} mt-2.5 py-2.5 text-[14px]`}
           />
@@ -178,15 +177,15 @@ export default function SoldPrices({
         )}
 
         {rows.length > 0 && (
-          <div className="mt-4 rounded-xl border border-border bg-card">
-            <div className="px-4 pb-3 pt-4 sm:px-5">
+          <div className="mt-8">
+            <div className="pb-3">
               <h2 className="text-[15px] font-semibold">Check the matches</h2>
               <p className="mt-0.5 text-[14px] text-muted">Untick anything that isn&apos;t the same watch. Prices include shipping, since that&apos;s what the buyer paid.</p>
             </div>
             <ul className="divide-y divide-border border-t border-border">
               {rows.map((r, i) => (
                 <li key={i}>
-                  <label className="flex cursor-pointer items-start gap-3 px-4 py-3 hover:bg-card-hover sm:px-5">
+                  <label className="flex cursor-pointer items-start gap-3 py-3 hover:bg-surface">
                     <input type="checkbox" checked={r.include} onChange={() => toggle(i)} className="mt-0.5 h-[18px] w-[18px] shrink-0 accent-brand" />
                     <span className={`min-w-0 flex-1 ${r.include ? "" : "text-muted"}`}>
                       <span className="block text-[14px] leading-snug">{r.title}</span>
@@ -200,7 +199,7 @@ export default function SoldPrices({
                 </li>
               ))}
             </ul>
-            <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3 rounded-b-xl border-t border-border bg-card px-4 py-3 sm:bottom-0 sm:px-5">
+            <div className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] flex items-center justify-between gap-3 border-t border-border bg-background py-3 sm:bottom-0">
               <p className="text-[14px] text-muted">
                 {kept.length} of {rows.length} ticked
               </p>
@@ -212,16 +211,16 @@ export default function SoldPrices({
         )}
       </section>
 
-      <aside className="flex flex-col gap-6">
+      <aside className="flex flex-col gap-8 lg:pt-1">
         <Costs costs={costs} onChange={onCosts} />
         <div>
           <h2 className="text-[15px] font-semibold">Saved watches</h2>
           {saved.length === 0 ? (
             <p className="mt-1 text-[14px] text-muted">Watches you save show up here, and on any deal with the same reference.</p>
           ) : (
-            <ul className="mt-2 divide-y divide-border rounded-xl border border-border bg-card">
+            <ul className="mt-2 divide-y divide-border border-y border-border">
               {saved.map((c) => (
-                <li key={c.key} className="flex items-center gap-2 py-1 pl-4 pr-1.5">
+                <li key={c.key} className="flex items-center gap-2 py-1">
                   <button onClick={() => open(c)} className="min-w-0 flex-1 py-2 text-left">
                     <span className="flex justify-between gap-3 text-[14px]">
                       <span className="truncate font-medium">{c.label}</span>
@@ -260,7 +259,7 @@ function Result({ price, comp, costs, ask, heading, flags = [] }: { price: Typic
   const places = comp ? (Object.entries(comp.venues) as [Venue, { sales: { price: number }[] }][]).map(([v, s]) => [v, summarize(s.sales)] as [Venue, PriceStats | null]) : [];
   const notes = heading ? flags : n < MIN_SALES ? [`Only ${n} sale${n === 1 ? "" : "s"}, too few to rely on`] : [];
   return (
-    <div className="mt-4 rounded-xl border border-border bg-card p-4 sm:p-5" aria-live="polite">
+    <div className="mt-6 rounded-xl bg-brand-dim p-5" aria-live="polite">
       {heading && <h2 className="mb-3 text-[15px] font-semibold">{heading}</h2>}
       <dl className="grid grid-cols-2 gap-4">
         <div>
@@ -304,8 +303,8 @@ function Costs({ costs, onChange }: { costs: ResaleCosts; onChange: (c: ResaleCo
   return (
     <div>
       <h2 className="text-[15px] font-semibold">Your costs</h2>
-      <div className="mt-2 divide-y divide-border rounded-xl border border-border bg-card">
-        <label className="flex items-center justify-between gap-3 px-4 py-2 text-[14px]">
+      <div className="mt-2 divide-y divide-border border-y border-border">
+        <label className="flex items-center justify-between gap-3 py-2 text-[14px]">
           Where you sell
           <select
             value={costs.sellOn}
@@ -313,13 +312,13 @@ function Costs({ costs, onChange }: { costs: ResaleCosts; onChange: (c: ResaleCo
               const s = SELL_ON.find((x) => x.id === e.target.value)!;
               onChange({ ...costs, sellOn: s.id, feePct: s.feePct });
             }}
-            className="h-9 rounded-lg border border-border bg-background px-2 text-foreground outline-none focus:border-brand"
+            className="h-9 rounded-lg bg-surface px-2 text-foreground outline-none focus:border-brand"
           >
             {SELL_ON.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </label>
         {fields.map((f) => (
-          <label key={f.key} className="flex items-center justify-between gap-3 px-4 py-2 text-[14px]">
+          <label key={f.key} className="flex items-center justify-between gap-3 py-2 text-[14px]">
             {f.label}
             <span className="flex items-center gap-1.5 text-muted">
               {f.unit === "$" && "$"}
@@ -330,7 +329,7 @@ function Costs({ costs, onChange }: { costs: ResaleCosts; onChange: (c: ResaleCo
                 max={f.key === "feePct" ? 60 : undefined}
                 value={costs[f.key]}
                 onChange={(e) => onChange({ ...costs, [f.key]: Math.max(0, Number(e.target.value) || 0) })}
-                className="h-9 w-20 rounded-lg border border-border bg-background px-2 text-right tabular-nums text-foreground outline-none focus:border-brand"
+                className="h-9 w-20 rounded-lg bg-surface px-2 text-right tabular-nums text-foreground outline-none focus:border-brand"
               />
               {f.unit === "%" && "%"}
             </span>

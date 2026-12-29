@@ -39,7 +39,7 @@ export default function Login() {
       <main className="flex min-h-screen items-center justify-center bg-background px-4">
         <form
           onSubmit={submit}
-          className="w-full max-w-sm rounded-xl border border-border bg-card p-6"
+          className="w-full max-w-xs"
         >
           <h1 className="text-[22px] font-semibold tracking-tight">Watch Deals</h1>
           <label htmlFor="pin" className="mb-2 mt-5 block text-[14px] text-muted">
@@ -53,7 +53,7 @@ export default function Login() {
             value={pin}
             onChange={(e) => setPin(e.target.value)}
             placeholder="••••"
-            className="mb-3 w-full rounded-lg border border-border bg-background px-4 py-3 text-base tabular-nums text-foreground outline-none focus:border-brand"
+            className="mb-3 w-full rounded-lg border border-transparent bg-surface px-4 py-3 text-base tabular-nums text-foreground outline-none focus:border-brand"
           />
           {error && <p className="mb-3 text-sm text-danger">{error}</p>}
           <button

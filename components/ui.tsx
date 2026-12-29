@@ -7,7 +7,11 @@ export const btn = {
   quiet: `${base} text-muted hover:bg-card-hover hover:text-foreground`,
 };
 
-export const field = "w-full rounded-lg border border-border bg-card px-3 text-[15px] outline-none placeholder:text-muted focus:border-brand";
+/** One of a row of choices (filters, places). The picked one is solid. */
+export const pill = (active: boolean) =>
+  `h-9 shrink-0 rounded-full px-3.5 text-[14px] font-medium transition-colors duration-150 ${active ? "bg-foreground text-background" : "bg-surface text-foreground hover:bg-card-hover"}`;
+
+export const field = "w-full rounded-lg border border-transparent bg-surface px-3 text-[15px] outline-none placeholder:text-muted focus:border-brand";
 
 /** Link that opens in a new tab. */
 export function LinkOut({ href, kind = "secondary", className = "", children }: { href: string; kind?: keyof typeof btn; className?: string; children: React.ReactNode }) {
