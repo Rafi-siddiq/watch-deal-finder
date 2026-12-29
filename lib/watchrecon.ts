@@ -342,7 +342,7 @@ const NAME_NOISE = new Set(
   "january february march april june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec automatik").split(" ")
 );
 /** Line names that cover watches selling for very different prices. On their own they don't say which one it is. */
-const BROAD = new Set("constellation seamaster speedmaster geneve genève deville ville carrera aquaracer link formula conquest hydroconquest master flagship presage prospex oyster prince jazzmaster khaki riviera speedtimer sub gs seiko big crown pointer sea wolf no fc".split(" "));
+const BROAD = new Set("constellation seamaster speedmaster geneve genève deville ville carrera aquaracer link formula conquest hydroconquest master flagship presage prospex spirit oyster prince jazzmaster khaki riviera speedtimer sub gs seiko big crown pointer sea wolf no fc".split(" "));
 /** Special versions, which sell for more than the regular one. */
 const SPECIAL = /\blimited\b|\bedition\b|\banniversary\b|\bexclusive\b|\bcollab/i;
 /** Mixed letters and digits that name a model (C63, F77, BB58, 750T, 556i). Any other mix is a stock or calibre code. */

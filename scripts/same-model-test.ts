@@ -33,6 +33,8 @@ for (const [title, want] of [
   ["***REDUCED*** Traska Commuter 36 Date | Mint Green | $455 Shipped CONUS...Full Kit", ["commuter"]],
   ["Christopher Ward C63 Sealander 36mm", ["c63", "sealander"]],
   ["Lorier Neptune Series IV", ["neptune"]],
+  ["Longines Spirit 40mm", []],
+  ["Longines Spirit Zulu Time 39mm GMT", ["spirit", "zulu", "time"]],
   ["REDUCED - Seiko 6139-8000 Speedtimer Proof/Proof", []],
   ["Sinn 556i RS Full Kit - Card Dated Sept 2022", ["556i", "rs"]],
   ["Baume & Mercier Riviera Ref 65605 Automatic 43mm", []],
