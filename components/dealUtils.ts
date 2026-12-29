@@ -26,13 +26,13 @@ export function hoursSincePosted(deal: Deal, now = Date.now()): number | undefin
 }
 
 /**
- * Underpriced flips usually sell within hours; other Reddit posts get bumped every few
- * days while unsold. A post quiet past that has often sold or been deleted.
+ * Underpriced flips often sell within a day or two; other Reddit posts get bumped every few
+ * days while unsold. A post quiet past that may have sold or been deleted.
  */
 export function maybeSold(deal: Deal, now = Date.now()): boolean {
   if (recentlyVerified(deal, now)) return false;
   const hours = hoursSincePosted(deal, now);
-  return hours !== undefined && hours >= (sellsFast(deal) ? 12 : 7 * 24);
+  return hours !== undefined && hours >= (sellsFast(deal) ? 36 : 7 * 24);
 }
 
 /** You opened this post in the last day and said it is still for sale. */

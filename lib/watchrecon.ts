@@ -72,7 +72,7 @@ function isSmall(title: string): boolean {
 
 // Accessory-only / parts / non-sale posts. A title that merely mentions "extra links" or a
 // strap that comes with the watch is fine; one that starts with the accessory is not.
-const NOT_WATCH = /^\W*(?:\[[^\]]*\]\s*)*(?:oem\s+|original\s+|genuine\s+)?(?:strap|bracelet|band|end ?links?|clasp|buckle|deployant|bezel insert)\b|\b(?:strap|bracelet|band|box|dial|movement|parts|links?) only\b|\b(?:straps?|bracelets?|bands?)\s+(?:for|fits?)\b|\b(?:strap|bracelet|band)\s*[-–]?\s*\d{2}\s?mm\b|\bbader\b|strapcode|\bbx\d{3}\b|\bwatch strap\b|\bsilencer\b|\breplacement\b|\bfor parts\b|\blot of\b|\bwtb\b|^\W*\[wtt\](?!.*\bwts\b)|aftermarket|a-m dial|redial|homage/i;
+const NOT_WATCH = /^\W*(?:\[[^\]]*\]\s*)*(?:oem\s+|original\s+|genuine\s+)?(?:strap|bracelet|band|end ?links?|clasp|buckle|deployant|bezel insert)\b|\b(?:strap|bracelet|band|box|dial|movement|parts|links?) only\b|\b(?:straps?|bracelets?|bands?)\s+(?:for|fits?)\b|\b(?:strap|bracelet|band)\s*[-–]?\s*\d{2}\s?mm\b|\bbader\b|strapcode|\bbx\d{3}\b|\bwatch strap\b|\bsilencer\b|\breplacement\b|\bfor parts\b|\blot of\b|\bwtb\b|^\W*\[wtt\](?!.*\bwts\b)|\bseiko mod\b|^\W*(?:\[[^\]]*\]\s*)*mod\b|\bmodded\b|aftermarket|a-m dial|redial|homage/i;
 const ACCOUNT_BLOCKLIST = /^(Motor-Special6097|Consistent-Sir629|Evening-Quit-6836|Rosspring|Kwinka000|Local_Abrocoma_749|otf_santos|Legitimate_Box_7803|StatisticianDry2101|deFischer94|Holden-DHLuxuryTime)$/i;
 
 /**
@@ -262,6 +262,10 @@ interface AskStats {
   soldMed?: number;
 }
 
+/** Never worn. These asks run well above what a used one sells for, so only another new one is compared with them. */
+const UNWORN = /\bbrand[- ]new\b|\bbnib\b|\bunworn\b|\bnew in box\b|\bstickered\b|\bnever worn\b|^\W*(?:\[[^\]]*\]\s*)*(?:20\d\d\s+)?new\b(?!\s+(?:price|to me|year))/i;
+export const unlikeCondition = (title: string, other: string) => UNWORN.test(other) && !UNWORN.test(title);
+
 const at = (sorted: number[], q: number) => sorted[Math.floor((sorted.length - 1) * q)];
 
 function askStats(asks: { price: number; sold: boolean }[]): AskStats | null {
@@ -300,21 +304,23 @@ function titleHasBrand(title: string, slug: string): boolean {
  * WatchRecon's sold flag) are cached 24h per reference; brand/seller filtering is per listing.
  */
 async function compFor(ref: string, seller: string, title: string): Promise<AskStats | null> {
-  const key = `wr:comp3:${ref}`;
-  let asks = await redis().get<[number, string, string, boolean][]>(key);
+  const key = `wr:comp4:${ref}`;
+  let asks = await redis().get<[number, string, string, boolean, boolean][]>(key);
   if (!asks) {
-    // Digit boundaries so 15210 doesn't match 115210; letters may prefix (M79360N vs 79360N).
-    const re = new RegExp(`(?<![0-9])${ref.replace(/[.]/g, "\\.?").replace(/-/g, "-?")}(?![0-9])`, "i");
+    // Digit boundaries so 15210 doesn't match 115210; letters may prefix (M79360N vs 79360N). A "$15000" price isn't a reference.
+    const re = new RegExp(`(?<![0-9$])${ref.replace(/[.]/g, "\\.?").replace(/-/g, "-?")}(?![0-9])`, "i");
     asks = [];
     for (let p = 1; p <= 3; p++) {
       const { items, full } = await getPage({ query: ref, last_days: 0, price_start: PRICE_MIN, price_end: 30000, current_page: p });
-      for (const i of items) if (i.price && re.test(i.title) && !NOT_WATCH.test(i.title)) asks.push([i.price, i.user, i.brand.toLowerCase(), i.sold]);
+      for (const i of items) if (i.price && re.test(i.title) && !NOT_WATCH.test(i.title)) asks.push([i.price, i.user, i.brand.toLowerCase(), i.sold, UNWORN.test(i.title)]);
       if (!full) break;
       await sleep(400);
     }
     await redis().set(key, asks, { ex: DAY_MS / 1000 });
   }
-  const others = asks.filter(([, user]) => user !== seller);
+  // One ask per seller (their newest), so somebody reposting the same watch counts once.
+  const seen = new Set([seller]);
+  const others = asks.filter(([, user, , , unworn]) => !(unworn && !UNWORN.test(title)) && !seen.has(user) && seen.add(user));
   const brands = [...new Set(others.map(([, , b]) => b))];
   let pool = others.filter(([, , b]) => titleHasBrand(title, b));
   if (pool.length === 0) {
@@ -392,7 +398,7 @@ export function mixedPrices(prices: number[]): boolean {
 async function compByName(l: WrListing): Promise<AskStats | null> {
   const { brand, model } = modelWords(l.title);
   if (!model.length) return null;
-  const key = `wr:ncomp6:${[...brand, ...model].join("-")}:${caseSizeOf(l.title) ?? ""}:${refLine(refOf(l.title)) ?? ""}:${variantSig(l.title)}`;
+  const key = `wr:ncomp7:${[...brand, ...model].join("-")}:${caseSizeOf(l.title) ?? ""}:${refLine(refOf(l.title)) ?? ""}:${variantSig(l.title)}${UNWORN.test(l.title) ? ":new" : ""}`;
   const cached = await redis().get<AskStats | "none">(key);
   if (cached) return cached === "none" ? null : cached;
 
@@ -400,7 +406,7 @@ async function compByName(l: WrListing): Promise<AskStats | null> {
   // One ask per seller (their newest), so somebody reposting the same watch counts once.
   const bySeller = new Map<string, { price: number; sold: boolean }>();
   for (const i of items) {
-    if (!i.price || i.user === l.user || bySeller.has(i.user) || NOT_WATCH.test(i.title)) continue;
+    if (!i.price || i.user === l.user || bySeller.has(i.user) || NOT_WATCH.test(i.title) || unlikeCondition(l.title, i.title)) continue;
     if (sameModel(l.title, i.title)) bySeller.set(i.user, { price: i.price, sold: i.sold });
   }
   const asks = [...bySeller.values()];
@@ -550,7 +556,7 @@ function ebayCaseMm(det: EbayItemDetails | null): number | undefined {
 /** ask: median of other sellers' asks (is it priced under the market?); resale: conservative likely sale (profit math). */
 type Comp = { ask: number; resale: number; basis: string; compCount: number; byName: boolean };
 
-/** Your saved sales first, then other asks for the reference, then the model table, then (when allowed) the same model by name. Vintage comps get a haircut. */
+/** Your saved sales first, then other asks for the reference, then (when allowed) the same model by name, then the model table. Vintage comps get a haircut. */
 export async function compOf(title: string, seller: string, allowName: boolean): Promise<Comp | null> {
   const c = await rawCompOf(title, seller, allowName);
   if (!c || !VINTAGE.test(title) || c.basis.startsWith("your saved sales")) return c;
@@ -590,14 +596,14 @@ async function rawCompOf(title: string, seller: string, allowName: boolean): Pro
     const c = await compFor(ref, seller, title);
     if (c) return fromStats(c, ref, false);
   }
-  const m = MODEL_COMPS.find(([re]) => re.test(title));
-  // Table values are typical asks; what these sell for is a bit lower.
-  if (m) return { ask: m[1], resale: Math.round(m[1] * SMALL_SAMPLE_RATIO), basis: "model table", compCount: 0, byName: false };
+  // Today's asks for the same model beat the table, whose values go out of date.
   if (allowName) {
     const c = await compByName({ title, user: seller } as WrListing);
     if (c) return fromStats(c, "same model", true);
   }
-  return null;
+  const m = MODEL_COMPS.find(([re]) => re.test(title));
+  // Table values are typical asks; what these sell for is a bit lower.
+  return m ? { ask: m[1], resale: Math.round(m[1] * SMALL_SAMPLE_RATIO), basis: "model table", compCount: 0, byName: false } : null;
 }
 
 interface Verdict {
@@ -756,6 +762,10 @@ export const UNPRICED_DAYS = 4;
 function worthPricing(l: WrListing, opts: ScanOptions): boolean {
   // Straps and buckles, and titles that also say "$5k" (the price read is then part of a longer number or a deposit).
   if (/\b(?:strap|band|bracelet)\s*(?:\+|&|and|with)\s*(?:pin |deployant |tang )?buckle|\$\s?\d+(?:\.\d)?k\b/i.test(l.title)) return false;
+  // Loose parts: "Datejust 41 Link", "Titanium Pin Buckle".
+  if (/\b(?:links?|buckle|deployant(?: rubber)?|clasp|insert|caseback)\W*$/i.test(l.title.replace(/[-|~(]*\s*\$\s?[\d,.]+.*$/, "").trim())) return false;
+  // The title names a much higher price than the one read, so the one read is wrong.
+  if ([...l.title.matchAll(/\$\s?(\d[\d,]*)/g)].some((m) => Number(m[1].replace(/,/g, "")) > 1.5 * l.price)) return false;
   return l.price <= opts.collectionMax && Boolean(brandIn(l.title)) && Date.now() - parseWhen(l.when, Date.now()) < UNPRICED_DAYS * DAY_MS;
 }
 
@@ -847,7 +857,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
   let outOfTime = false;
   // WatchRecon lists newest first, so the first post per seller+watch is the live one.
   const seenWatches = new Set<string>();
-  const done = await alreadyEvaluated("wr:eval6:", listings.map((l) => l.postId));
+  const done = await alreadyEvaluated("wr:eval7:", listings.map((l) => l.postId));
 
   for (const l of listings) {
     const wk = watchKey(l);
@@ -859,7 +869,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
     if (Date.now() > opts.deadline) { outOfTime = true; break; }
     if (!l.price || excludedListing("reddit", l.title) || ACCOUNT_BLOCKLIST.test(l.user)) continue;
 
-    const evalKey = `wr:eval6:${l.postId}`;
+    const evalKey = `wr:eval7:${l.postId}`;
     if (done.has(l.postId)) continue;
     evaluated++;
     judged.push(dealId);

@@ -1,7 +1,7 @@
 // Which listings count as the same watch when a title has no usable reference.
 // Guards the bug where a $475 TAG Heuer 2000 was priced against every blue TAG ("2000" was read as a year).
 // Run: npx tsx scripts/same-model-test.ts   (exits non-zero on failure)
-import { excludedListing, mixedPrices, modelWords, sameModel } from "../lib/watchrecon";
+import { excludedListing, mixedPrices, modelWords, sameModel, unlikeCondition } from "../lib/watchrecon";
 
 const fails: string[] = [];
 let ran = 0;
@@ -9,6 +9,18 @@ const eq = (what: string, got: unknown, want: unknown) => {
   ran++;
   if (JSON.stringify(got) !== JSON.stringify(want)) fails.push(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
 };
+
+const USED = "2024 Tudor Ranger 79950 Full Set";
+for (const [other, want] of [
+  ["2026 BRAND NEW Tudor Ranger 39mm 79950 $2,999", true],
+  ["New 2026 Tudor Ranger Black Stickered 79950", true],
+  ["Tudor Ranger 79950 BNIB", true],
+  ["[WTS] Tudor Ranger 79950 - New Price", false],
+  ["New price! Tudor Ranger 79950", false],
+  ["Tudor Ranger 79950 like new", false],
+] as const) eq(`new vs used: ${other}`, unlikeCondition(USED, other), want);
+eq("a new watch compares with new ones", unlikeCondition("Tudor Ranger 79950 BNIB", "Tudor Ranger 79950 unworn"), false);
+for (const [title, want] of [["MOD Seiko MOD - spb143 - $250", true], ["Seiko SPB143 full kit", false], ["Hamilton Khaki Field Mechanical", false]] as const) eq(`modded: ${title}`, excludedListing("reddit", title), want);
 
 const TAG = "TAG Heuer 2000 Automatic Blue Dial 200m Diver Date Steel Watch w/ Extra Links";
 for (const [title, want] of [

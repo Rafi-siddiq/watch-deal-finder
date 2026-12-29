@@ -1,5 +1,6 @@
 import type { SavedComp } from "./types";
 import { brandIn, findComp, rawRefs, refTokens } from "./key.ts";
+import { provenPrice, upgradeComp } from "./stats.ts";
 
 /** Dearer than this isn't worth a lookup. */
 const MAX_ASK = 2000;
@@ -22,6 +23,12 @@ export interface NextSearch {
   deals: number;
 }
 
+/** Enough real sales are saved to work out a profit; one or two sales still leave the deal unproven. */
+export function hasSoldPrice(d: Pick<NextDeal, "brand" | "model" | "title">, comps: Record<string, SavedComp>): boolean {
+  const c = findComp(d, comps);
+  return Boolean(c && provenPrice(upgradeComp(c), "chrono24"));
+}
+
 /**
  * The deals still missing sold prices, packed into as few eBay searches as possible with OR,
  * the search covering the most deals first. Plain numbers (Oris 7551) are only searched with their brand,
@@ -32,7 +39,7 @@ export function nextSearches(deals: NextDeal[], comps: Record<string, SavedComp>
   for (const d of deals) {
     const ref = refTokens(d.title)[0];
     const key = `ref:${ref}`;
-    if (!ref || !(d.price <= MAX_ASK) || skip.has(key) || findComp(d, comps)) continue;
+    if (!ref || !(d.price <= MAX_ASK) || skip.has(key) || hasSoldPrice(d, comps)) continue;
     const w = watches.get(key);
     if (w) {
       w.deals++;

@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
 import type { Candidate, SavedComp, Venue } from "@/lib/comps/types";
-import { brandIn, findComp, researchUrl } from "@/lib/comps/key";
+import { brandIn, researchUrl } from "@/lib/comps/key";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, type WatchGroup } from "@/lib/comps/parse";
 import { summarize } from "@/lib/comps/stats";
 import { fmtMoney } from "@/components/dealUtils";
-import { nextSearches, type NextSearch } from "@/lib/comps/next";
+import { hasSoldPrice, nextSearches, type NextSearch } from "@/lib/comps/next";
 import CheckNext from "@/components/CheckNext";
 import CopyBack from "@/components/CopyBack";
 import { btn, field, LinkOut } from "@/components/ui";
@@ -20,7 +20,7 @@ const HOW_TO: Record<Venue, string> = {
   other: "One sold watch per line, like Tudor 91450 $1,400.",
 };
 
-/** Watches looked up with no sales to save, so they aren't suggested again for two weeks. */
+/** Watches just looked up, so ones with few or no sales aren't suggested again for two weeks. */
 const LOOKED_UP = "wdf:looked-up";
 const LOOKED_UP_MS = 14 * 86_400_000;
 function lookedUp(): Record<string, number> {
@@ -49,8 +49,8 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
   const [opened, setOpened] = useState<NextSearch | null>(null);
   const searches = useMemo(() => nextSearches(deals, comps, new Set(Object.keys(skipped))), [deals, comps, skipped]);
 
-  function done(s: NextSearch, savedKeys: string[] = []) {
-    const next = { ...skipped, ...Object.fromEntries(s.watches.filter((w) => !savedKeys.includes(w.key)).map((w) => [w.key, Date.now()])) };
+  function done(s: NextSearch) {
+    const next = { ...skipped, ...Object.fromEntries(s.watches.map((w) => [w.key, Date.now()])) };
     setSkipped(next);
     setOpened(null);
     page.cancel();
@@ -66,7 +66,7 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
     const n = new Map<string, number>();
     for (const d of deals) {
       const b = brandIn(`${d.title} ${d.brand}`) ?? d.brand;
-      if (b && !findComp(d, comps)) n.set(b, (n.get(b) ?? 0) + 1);
+      if (b && !hasSoldPrice(d, comps)) n.set(b, (n.get(b) ?? 0) + 1);
     }
     return [...n].sort((a, b) => b[1] - a[1]).slice(0, TOP_BRANDS).map(([b]) => b);
   }, [deals, comps]);
@@ -107,7 +107,7 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
       const n = await onSave(ready.map((g) => ({ key: g.key, label: g.label, samples: g.rows.filter((r) => r.include).map(({ price, qty, soldDate }) => ({ price, qty, soldDate })) })));
       const rest = unplaced;
       // Only when this paste came from that search, not from some other page.
-      if (opened?.watches.some((w) => rows.some((g) => g.key === w.key))) done(opened, ready.map((g) => g.key));
+      if (opened?.watches.some((w) => rows.some((g) => g.key === w.key))) done(opened);
       read("");
       setLeftOut(rest);
       setNote({ text: `Saved ${n} watch${n === 1 ? "" : "es"}. Deals with those references now show your profit.` });
@@ -126,11 +126,11 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
         <div className="mt-6">
           <h3 className="text-[15px] font-semibold">{searches.length ? "Or open a brand" : "Open eBay research"}</h3>
           <div className="mt-2 flex flex-wrap gap-2">
-            {brands.map((b) => <LinkOut key={b} href={researchUrl(b)} onClick={() => { setOpened(null); page.start(b); }}>{b}</LinkOut>)}
+            {brands.map((b) => <LinkOut key={b} href={researchUrl(b, 180)} onClick={() => { setOpened(null); page.start(b); }}>{b}</LinkOut>)}
           </div>
           <div className="mt-2 flex gap-2">
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Or a line, like Grand Seiko SBGX" aria-label="Brand or line to look up" className={`${field} h-10 max-w-xs`} />
-            {search.trim() && <LinkOut href={researchUrl(search)} onClick={() => { setOpened(null); page.start(search.trim()); }}>Open</LinkOut>}
+            {search.trim() && <LinkOut href={researchUrl(search, 180)} onClick={() => { setOpened(null); page.start(search.trim()); }}>Open</LinkOut>}
           </div>
           <CopyBack page={page} className="mt-4" />
         </div>

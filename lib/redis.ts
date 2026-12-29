@@ -32,8 +32,9 @@ const UNPRICED_MAX = 200;
 // Scanner deals are re-confirmed every 12h while the post is live (or reposted) and
 // eBay items are re-checked every 6h, so one unseen for 7 days is gone.
 const WR_PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
-// Underpriced flips usually sell within hours; one not bumped in 36h, or anything else
-// not bumped in 14 days, has almost always sold or been pulled.
+// Reddit posts the seller stopped bumping have often sold, but nothing tells us for sure, so
+// they stay (marked "May be gone") for 14 days, or 7 when the flip rests on asking prices only.
+// Until 2026-12-29 flips went after 36h, which hid nearly all of them, proven ones included.
 const DAY = 24 * 60 * 60 * 1000;
 /** Underpriced-at-asking deals (flips, cheap flips) go within hours; offer-based ones sit. */
 function sellsFast(d: Deal): boolean {
@@ -49,7 +50,8 @@ function oldResale(d: Deal): boolean {
 function silentTooLong(d: Deal, now: number): boolean {
   if (d.source !== "reddit" || !d.lastPostedAt) return false;
   if (d.checkedUpAt && now - d.checkedUpAt < 2 * DAY) return false; // you saw it still for sale
-  return now - d.lastPostedAt > (d.kind === "unpriced" ? 4 : sellsFast(d) ? 1.5 : 14) * DAY;
+  const guess = sellsFast(d) && !d.compBasis?.startsWith("your saved sales");
+  return now - d.lastPostedAt > (d.kind === "unpriced" ? 4 : guess ? 7 : 14) * DAY;
 }
 
 function seenKey(source: string, id: string): string {

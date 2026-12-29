@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
 import type { Candidate, PriceStats, SavedComp, Venue } from "@/lib/comps/types";
-import { chrono24Url, keyFromQuery, queryForDeal, refFromText, researchUrl, soldSearchUrl } from "@/lib/comps/key";
+import { chrono24Url, keyFromQuery, lookbackDays, queryForDeal, refFromText, researchUrl, soldSearchUrl } from "@/lib/comps/key";
 import { isForSalePaste, onlyNewWatches, parseSoldPaste } from "@/lib/comps/parse";
 import { compFlags, MIN_SALES, summarize, typicalPrice, type Typical } from "@/lib/comps/stats";
 import { SELL_ON, VENUES, venueLabel } from "@/lib/comps/venues";
@@ -147,7 +147,7 @@ export default function SoldPrices({
           <input id="comp-watch" value={query} onChange={(e) => rename(e.target.value)} placeholder="Tudor 91450" className={`${field} mt-2.5 h-11`} />
           {name && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <LinkOut href={researchUrl(name)} kind="primary" onClick={() => page.start(name)}>eBay research</LinkOut>
+              <LinkOut href={researchUrl(name, lookbackDays(existing))} kind="primary" onClick={() => page.start(name)}>eBay research</LinkOut>
               <LinkOut href={soldSearchUrl(name)}>eBay sold listings</LinkOut>
               <LinkOut href={chrono24Url(name)}>Chrono24</LinkOut>
             </div>

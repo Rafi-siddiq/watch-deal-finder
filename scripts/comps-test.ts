@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, parseSoldPaste } from "../lib/comps/parse.ts";
 import { addSales, compFlags, condense, mergeSales, provenPrice, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
-import { findComp, keyFromQuery, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
+import { findComp, keyFromQuery, lookbackDays, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
 import { isChrono24Page, readChrono24 } from "../lib/comps/chrono24.ts";
 import { isProvenFlip, levelOf, resaleFor } from "../lib/comps/resale.ts";
 import { nextSearches } from "../lib/comps/next.ts";
@@ -134,7 +134,8 @@ eq("pages add up without double counting", [added.n, added.median], [3, 110]);
 eq("saved price is not used for another brand", findComp({ brand: "Audemars Piguet", model: "Royal Oak", title: "Audemars Piguet Royal Oak 15210" }, { "ref:15210": { key: "ref:15210", label: "Rolex 15210" } as SavedComp }), undefined);
 eq("SPB121 price is used for SPB121J1", findComp({ brand: "Seiko", model: "Alpinist", title: "Seiko Alpinist SPB121J1" }, { "ref:spb121": { key: "ref:spb121", label: "Seiko SPB121" } as SavedComp })?.key, "ref:spb121");
 
-eq("research link", [/keywords=tudor\+91450&/, /conditionId=3000/, /tabName=SOLD/].every((r) => r.test(researchUrl("tudor 91450"))), true);
+eq("research link", [/keywords=tudor\+91450&/, /categoryId=31387/, /conditionId=3000/, /tabName=SOLD/].every((r) => r.test(researchUrl("tudor 91450"))), true);
+eq("a full year until 5 sales are saved, then six months", [lookbackDays(), lookbackDays({ n: 4 }), lookbackDays({ n: 5 })], [365, 365, 180]);
 // --- How each brand writes its references ---
 for (const [title, want] of [
   ["Frederique Constant Men's Highlife Automatic Silver Watch 41 MM FC-310S4NH6B", "fc-310s4nh6"],
@@ -188,8 +189,9 @@ const nd = (title: string, price: number, estimatedNetProfit: number) => ({ bran
 const next = nextSearches([
   nd("Oris Big Crown 7551", 900, 50), nd("Oris Pointer Date 7461", 800, 40), nd("Orient Star RK-AV0B03B", 600, 300), nd("Orient Star RK AV0B03B Skeleton", 700, 200),
   nd("Omega Seamaster 2511.31.00", 1600, 100), nd("Tudor 91450", 1300, 90), nd("Rolex 16610", 8000, 900), nd("Seiko blue dial", 100, 500), nd("Rado 633.3649", 500, 10),
-], { "ref:91450": { key: "ref:91450", label: "Tudor 91450" } as SavedComp }, new Set(["ref:633.3649"]));
+], { "ref:91450": addSales(undefined, "ref:91450", "Tudor 91450", "ebay", [{ price: 1400 }, { price: 1450 }, { price: 1500 }])! }, new Set(["ref:633.3649"]));
 eq("lookups: saved, dear, unnamed and skipped watches left out, numbers kept with their brand", next.map((s) => [s.query, s.deals]), [["(RK-AV0B03B OR 2511.31.00)", 3], ["Oris (7551 OR 7461)", 2]]);
+eq("one saved sale still needs a lookup", nextSearches([nd("Tudor 91450", 1300, 90)], { "ref:91450": addSales(undefined, "ref:91450", "Tudor 91450", "ebay", [{ price: 1400 }])! }).map((s) => s.query), ["Tudor 91450"]);
 eq("lookups stay short enough to search", nextSearches(Array.from({ length: 30 }, (_, i) => nd(`Omega 2511.${10 + i}`, 900, i)), {}).every((s) => s.watches.length <= 7 && s.query.length <= 95), true);
 
 // A copied Chrono24 results page: price, shipping and country on their own lines, ads for other watches at the end.

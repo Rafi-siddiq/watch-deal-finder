@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
 import type { SavedComp } from "@/lib/comps/types";
-import { brandIn, findComp, researchUrl } from "@/lib/comps/key";
+import { brandIn, findComp, lookbackDays, researchUrl } from "@/lib/comps/key";
 import { maxPay, type ResaleCosts } from "@/lib/comps/maxPay";
 import { compFlags, typicalPrice } from "@/lib/comps/stats";
 import { fmtMoney } from "@/components/dealUtils";
@@ -104,7 +104,7 @@ function Row({ comp: c, name, costs, onOpen, onRefresh, onDelete }: { comp: Save
         </span>
       </button>
       {c.key.startsWith("ref:") && (
-        <a href={researchUrl(c.label)} target="_blank" rel="noopener noreferrer" onClick={() => onRefresh(c)} aria-label={`Refresh ${c.label}`} title="Refresh from eBay" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-card-hover hover:text-foreground">
+        <a href={researchUrl(c.label, lookbackDays(c))} target="_blank" rel="noopener noreferrer" onClick={() => onRefresh(c)} aria-label={`Refresh ${c.label}`} title="Refresh from eBay" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-card-hover hover:text-foreground">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M20 11a8 8 0 00-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0014.3 4L20 15M20 20v-5h-5" />
           </svg>

@@ -354,7 +354,7 @@ export default function Dashboard() {
           const comp = findComp(d, comps);
           const check = findComp(d, checks);
           const resale = resaleFor(comp, check, costs);
-          return [`${d.source}:${d.id}`, { comp, check, resale, level: levelOf(d, resale, check), top: isProvenFlip(d.price, resale, costs) && !maybeSold(d) }];
+          return [`${d.source}:${d.id}`, { comp, check, resale, level: levelOf(d, resale, check), top: isProvenFlip(d.price, resale, costs) }];
         })
       ),
     [deals, comps, checks, costs]
@@ -556,7 +556,7 @@ export default function Dashboard() {
                           key={key}
                           deal={d}
                           href={`/?deal=${encodeURIComponent(key)}`}
-                          dim={isTucked(d) || maybeSold(d)}
+                          dim={isTucked(d) || (maybeSold(d) && !priced.get(key)?.top)}
                           resale={priced.get(key)?.resale ?? null}
                           level={priced.get(key)?.level ?? "rough"}
                           costs={costs}

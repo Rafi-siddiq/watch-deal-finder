@@ -149,9 +149,13 @@ export function brandIn(text: string): string | undefined {
 
 const enc = (q: string) => encodeURIComponent(q.trim()).replace(/%20/g, "+");
 
-/** eBay Product Research (Seller Hub): Sold tab, pre-owned (3000), last 6 months. Needs the owner's own sign-in. */
-export function researchUrl(query: string): string {
-  return `https://www.ebay.com/sh/research?marketplace=EBAY-US&keywords=${enc(query)}&dayRange=180&categoryId=0&conditionId=3000&offset=0&limit=50&tabName=SOLD`;
+/** Saved sales needed before six months of sales is enough; below that, look back a full year. */
+const ENOUGH_SALES = 5;
+export const lookbackDays = (saved?: { n: number }): number => (saved && saved.n >= ENOUGH_SALES ? 180 : 365);
+
+/** eBay Product Research (Seller Hub): Sold tab, Wristwatches only, pre-owned (3000). Needs the owner's own sign-in. */
+export function researchUrl(query: string, days = 365): string {
+  return `https://www.ebay.com/sh/research?marketplace=EBAY-US&keywords=${enc(query)}&dayRange=${days}&categoryId=31387&conditionId=3000&offset=0&limit=50&tabName=SOLD`;
 }
 
 /** Chrono24 listings for the watch. Sold prices there need the owner's Premium sign-in. */

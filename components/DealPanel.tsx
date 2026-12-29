@@ -10,7 +10,7 @@ import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, medianAsk, p
 import CopyBack from "@/components/CopyBack";
 import { btn, LinkOut } from "@/components/ui";
 import type { CopiedPage } from "@/components/useCopiedPage";
-import { chrono24CheapestUrl, keyFromQuery, queryForDeal, researchUrl } from "@/lib/comps/key";
+import { chrono24CheapestUrl, keyFromQuery, lookbackDays, queryForDeal, researchUrl } from "@/lib/comps/key";
 
 /** Bigger copy of an eBay photo (search results carry a 225px one). */
 const bigPhoto = (url: string) => url.replace(/(i\.ebayimg\.com\/.*\/s-l)\d+\./, "$1500.");
@@ -256,7 +256,7 @@ export default function DealPanel({
 
             {canRefresh && !page.waiting && !chrono.waiting && (
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <LinkOut href={researchUrl(query)} onClick={() => onRefresh(query, key)}>{comp ? "Refresh sold prices" : "Get sold prices"}</LinkOut>
+                <LinkOut href={researchUrl(query, lookbackDays(comp))} onClick={() => onRefresh(query, key)}>{comp ? "Refresh sold prices" : "Get sold prices"}</LinkOut>
                 <LinkOut href={chrono24CheapestUrl(query)} onClick={() => onChrono24(query, key)}>{check ? "Check Chrono24 again" : "Check Chrono24"}</LinkOut>
                 {comp && <span className="text-[13px] text-muted">Updated {new Date(comp.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
               </div>
@@ -268,7 +268,7 @@ export default function DealPanel({
             {maybeSold(d) && (
               <p className="mt-4 text-[14px] text-warning">
                 {sellsFast(d)
-                  ? `Posted ${postedAgo(d)}. Underpriced flips usually sell within hours, so it may be gone.`
+                  ? `Posted ${postedAgo(d)}. Underpriced watches sell fast, so it may be gone. Ask before you plan on it.`
                   : `Not bumped since ${postedAgo(d)}. It may have sold or been deleted.`}
               </p>
             )}
