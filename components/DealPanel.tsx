@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AiReview, Deal } from "@/lib/types";
 import type { SavedComp } from "@/lib/comps/types";
-import { compFlags, typicalPrice } from "@/lib/comps/stats";
+import { compFlags, provenPrice, typicalPrice } from "@/lib/comps/stats";
 import { venueLabel } from "@/lib/comps/venues";
 import { maxPay, profitAt, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, medianAsk, postedAgo, sellsFast, recentlyVerified } from "@/components/dealUtils";
@@ -35,8 +35,9 @@ type Figure = { label: string; value: string; tone?: string };
 /** Sold prices when saved; otherwise only what other sellers ask, never a profit. */
 function figures(d: Deal, comp: SavedComp | undefined, costs: ResaleCosts): Figure[] {
   const ask = { label: "Asking", value: fmtMoney(d.price) };
-  if (comp) {
-    const sold = typicalPrice(comp, costs.sellOn).median;
+  const proven = comp && provenPrice(comp, costs.sellOn);
+  if (proven) {
+    const sold = proven.median;
     const profit = profitAt(sold, d.price, costs);
     return [ask, { label: "Sold for", value: fmtMoney(sold) }, { label: "Your profit", value: fmtMoney(profit), tone: profit >= costs.profit ? "text-success" : profit > 0 ? "text-warning" : "text-danger" }];
   }
@@ -149,7 +150,8 @@ export default function DealPanel({
   const key = comp?.key.startsWith("ref:") ? comp.key : keyFromQuery(query);
   const canRefresh = key.startsWith("ref:");
   const typical = comp ? typicalPrice(comp, costs.sellOn) : null;
-  const limit = typical ? maxPay(typical.median, costs) : undefined;
+  const proven = comp ? provenPrice(comp, costs.sellOn) : null;
+  const limit = proven ? maxPay(proven.median, costs) : undefined;
   const { offer, basis } = offerFor(d, limit);
   const message = draftOfferMessage(d, offer);
   const compWarnings = comp ? compFlags(comp) : [];
@@ -196,7 +198,12 @@ export default function DealPanel({
             <Figures items={figures(d, comp, costs)} />
 
             <p className="mt-3 text-[14px] text-muted">
-              {comp && typical ? (
+              {comp && typical && !proven ? (
+                <>
+                  <span className="font-medium text-foreground">Not enough sales to show a profit. </span>
+                  You saved {typical.n} sale{typical.n === 1 ? "" : "s"} at {typical.low === typical.high ? fmtMoney(typical.low) : `${fmtMoney(typical.low)} to ${fmtMoney(typical.high)}`} for {comp.label}. Get 3 or more, from different sellers.
+                </>
+              ) : comp && typical ? (
                 <>
                   <span className="font-medium text-foreground">Pay at most {fmtMoney(limit ?? 0)}. </span>
                   From {typical.n} {typical.venue ? `${venueLabel(typical.venue)} ` : ""}sale{typical.n === 1 ? "" : "s"} you saved for {comp.label}, {fmtMoney(typical.low)} to {fmtMoney(typical.high)}.
@@ -229,7 +236,7 @@ export default function DealPanel({
             {(d.flags ?? []).map((f) => <p key={f} className="mt-4 text-[14px] text-warning">{f}</p>)}
 
             {/* The note was written from asking prices, so real sold prices replace it. */}
-            {!comp && d.ai?.note && (
+            {!proven && d.ai?.note && (
               <Section title="Claude's note">
                 <p>{verdict && <span className={`font-medium ${verdict.tone}`}>{verdict.label}. </span>}{d.ai.note}</p>
               </Section>

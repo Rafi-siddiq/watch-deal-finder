@@ -1,7 +1,7 @@
 import { ARCHIVE_GIVE_UP, fetchPostInfo, type PostItem } from "./postItems";
 import { Redis } from "@upstash/redis";
 import { brandIn, findComp, rawRefs, refTokens } from "./comps/key";
-import { typicalPrice, upgradeComp } from "./comps/stats";
+import { provenPrice, upgradeComp } from "./comps/stats";
 import type { SavedComp } from "./comps/types";
 import { compsLoadAll } from "./redis";
 import type { Deal, RawListing } from "./types";
@@ -339,8 +339,6 @@ const BROAD = new Set("constellation seamaster speedmaster geneve genève devill
 const SPECIAL = /\blimited\b|\bedition\b|\banniversary\b|\bexclusive\b|\bcollab/i;
 /** Mixed letters and digits that name a model (C63, F77, BB58, 750T). Any other mix is a stock or calibre code. */
 const MODEL_CODE = /^(?:[cf]\d{1,2}|bb\d\d|\d{3,4}t)$/;
-/** Saved sales needed before they replace asking prices. */
-const MIN_SAVED_SALES = 3;
 /** Year a watch was made, not a model: 1968, 2024. Leaves TAG Heuer 2000 and Tudor 1926 alone. */
 const YEAR = /\b(?:19[4-9]\d|200[1-9]|20[1-3]\d)s?\b/g;
 /** Up to this many model words are compared, and all of them have to match. */
@@ -573,8 +571,9 @@ async function savedComps(): Promise<Record<string, SavedComp>> {
 async function soldCompOf(title: string): Promise<Comp | null> {
   const c = findComp({ brand: "", model: "", title }, await savedComps());
   if (!c?.key.startsWith("ref:")) return null;
-  const { median, n } = typicalPrice(upgradeComp(c), "chrono24");
-  if (n < MIN_SAVED_SALES) return null;
+  const sold = provenPrice(upgradeComp(c), "chrono24");
+  if (!sold) return null;
+  const { median, n } = sold;
   return { ask: median, resale: median, basis: `your saved sales: sells ~$${median} (median of ${n} sold)`, compCount: n, byName: false };
 }
 

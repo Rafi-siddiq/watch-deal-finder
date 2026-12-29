@@ -1,7 +1,7 @@
 // Run: npm run test:comps   (exits non-zero on failure)
 import { readFileSync } from "node:fs";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, parseSoldPaste } from "../lib/comps/parse.ts";
-import { addSales, compFlags, condense, mergeSales, summarize, typicalPrice } from "../lib/comps/stats.ts";
+import { addSales, compFlags, condense, mergeSales, provenPrice, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
 import { nextSearches } from "../lib/comps/next.ts";
@@ -178,6 +178,9 @@ const tidy = condense(Object.fromEntries([
 eq("one entry per watch, same sale once, junk dropped", [Object.values(tidy.comps).map((c) => [c.label, c.n, c.median]).sort(), tidy.removed.sort()], [[["Farer Oxley GMT", 1, 500], ["Frederique Constant FC-303310", 3, 700], ["Tudor 91450", 2, 1400]], ["ref:1950s", "ref:fc-303310x3p4"]]);
 eq("tidying twice changes nothing", condense(tidy.comps), { comps: tidy.comps, removed: [] });
 eq("a listing that sold many is new stock", [dealer.groups[0].key, dealer.groups[0].rows[0].include, onlyNewWatches(dealer.groups[0].rows)], ["ref:fc-303nb5b6", false, true]);
+
+const proof = (...sales: { price: number; qty?: number }[]) => provenPrice(addSales(undefined, "ref:x", "Omega X", "ebay", sales)!, "chrono24")?.median ?? null;
+eq("one listing that sold twice, or three times, proves no profit", [proof({ price: 4583, qty: 2 }), proof({ price: 4583, qty: 3 }), proof({ price: 2140 }, { price: 2350 }), proof({ price: 2140 }, { price: 2251 }, { price: 2350 })], [null, null, null, 2251]);
 
 const nd = (title: string, price: number, estimatedNetProfit: number) => ({ brand: title.split(" ")[0], model: "", title, price, estimatedNetProfit });
 const next = nextSearches([

@@ -116,6 +116,19 @@ export function typicalPrice(c: SavedComp, sellOn: Venue): Typical {
   return { median: c.median, low: c.low, high: c.high, n: c.n, venue: only.length === 1 ? only[0] : undefined };
 }
 
+/** Fewer sales than this say nothing about what the next one will sell for. */
+const MIN_FOR_PROFIT = 3;
+
+/**
+ * The typical price when there is enough behind it to work out a profit: 3+ sales from at least
+ * two listings. One listing that sold twice is still one seller's price.
+ */
+export function provenPrice(c: SavedComp, sellOn: Venue): Typical | null {
+  const t = typicalPrice(c, sellOn);
+  const sales = t.venue ? (c.venues[t.venue]?.sales ?? []) : Object.values(c.venues).flatMap((v) => v.sales);
+  return t.n >= MIN_FOR_PROFIT && sales.length >= 2 ? t : null;
+}
+
 /** Warnings to show next to a saved comp. Empty = trustworthy. */
 export function compFlags(c: SavedComp, now = Date.now()): string[] {
   const flags: string[] = [];

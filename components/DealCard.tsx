@@ -1,15 +1,16 @@
 import Link from "next/link";
 import type { Deal } from "@/lib/types";
 import type { SavedComp } from "@/lib/comps/types";
-import { typicalPrice } from "@/lib/comps/stats";
+import { provenPrice } from "@/lib/comps/stats";
 import { profitAt, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney, maybeSold, medianAsk } from "@/components/dealUtils";
 import { Photo, whenLabel } from "@/components/DealPanel";
 
-/** The one thing to know: real profit when sold prices are saved, else how it compares with other asks. */
+/** The one thing to know: real profit when enough sold prices are saved, else how it compares with other asks. */
 function signal(d: Deal, comp: SavedComp | undefined, costs: ResaleCosts): { text: string; tone: string } {
-  if (comp) {
-    const profit = profitAt(typicalPrice(comp, costs.sellOn).median, d.price, costs);
+  const sold = comp && provenPrice(comp, costs.sellOn);
+  if (sold) {
+    const profit = profitAt(sold.median, d.price, costs);
     return profit > 0
       ? { text: `Make ${fmtMoney(profit)}`, tone: profit >= costs.profit ? "text-success" : "text-warning" }
       : { text: `Lose ${fmtMoney(-profit)}`, tone: "text-danger" };
