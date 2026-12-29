@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isChrono24Page } from "@/lib/comps/chrono24";
 import { isResearchPage } from "@/lib/comps/parse";
+
+/** The sites a copied page can come from. */
+const SITES = {
+  ebay: { name: "eBay", isPage: isResearchPage, wrong: "That isn't an eBay research page. On eBay, press Ctrl+A, then Ctrl+C, and come back." },
+  chrono24: { name: "Chrono24", isPage: isChrono24Page, wrong: "That isn't a Chrono24 results page. On Chrono24, press Ctrl+A, then Ctrl+C, and come back." },
+};
+export type Site = keyof typeof SITES;
 
 /** The last page used, so a copy left over from another watch is never read twice. */
 let lastUsed = "";
 const STARTED = "wdf:copied-page";
 
 export interface CopiedPage {
+  site: Site;
   /** What we are waiting for, e.g. "Tudor 91450". Empty when not waiting. */
   waiting: string;
   /** Set when the last thing copied could not be used. */
   problem: string;
-  /** Call when the eBay link is clicked. */
+  /** Call when the site's link is clicked. */
   start: (label: string) => void;
   cancel: () => void;
   /** Reads the clipboard now. Needs a click the first time, so the browser can ask. */
@@ -18,11 +27,11 @@ export interface CopiedPage {
 }
 
 /**
- * Picks up an eBay sold page the owner copied. After start(), coming back to this tab reads the
+ * Picks up an eBay sold page or a Chrono24 results page the owner copied. After start(), coming back to this tab reads the
  * clipboard by itself once the browser has been allowed to; until then a button or Ctrl+V does it.
  * onPage returns a problem to show (and keeps waiting) or nothing when the page was used.
  */
-export function useCopiedPage(onPage: (text: string) => Promise<string | void> | string | void): CopiedPage {
+export function useCopiedPage(onPage: (text: string) => Promise<string | void> | string | void, site: Site = "ebay"): CopiedPage {
   const [waiting, setWaiting] = useState("");
   const [problem, setProblem] = useState("");
   const handler = useRef(onPage);
@@ -34,12 +43,12 @@ export function useCopiedPage(onPage: (text: string) => Promise<string | void> |
 
   const take = useCallback(async (text: string, asked: boolean) => {
     if (busy.current) return;
-    if (!isResearchPage(text)) {
-      if (asked) setProblem("That isn't an eBay research page. On eBay, press Ctrl+A, then Ctrl+C, and come back.");
+    if (!SITES[site].isPage(text)) {
+      if (asked) setProblem(SITES[site].wrong);
       return;
     }
     if (text === lastUsed) {
-      if (asked) setProblem("That's the page you already used. Copy the new one on eBay first.");
+      if (asked) setProblem("That's the page you already used. Copy the new one first.");
       return;
     }
     busy.current = true;
@@ -54,7 +63,7 @@ export function useCopiedPage(onPage: (text: string) => Promise<string | void> |
     } finally {
       busy.current = false;
     }
-  }, []);
+  }, [site]);
 
   const use = useCallback(async () => {
     try {
@@ -105,5 +114,5 @@ export function useCopiedPage(onPage: (text: string) => Promise<string | void> |
     setProblem("");
   }, []);
 
-  return { waiting, problem, start, cancel, use };
+  return { site, waiting, problem, start, cancel, use };
 }

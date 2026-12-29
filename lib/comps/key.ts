@@ -112,10 +112,10 @@ export function queryForDeal(d: CompDealInfo): string {
 }
 
 /** The saved comp for a deal: by its own key, else any saved reference that appears in its title. */
-export function findComp(d: CompDealInfo, comps: Record<string, SavedComp>): SavedComp | undefined {
+export function findComp<T extends Pick<SavedComp, "key" | "label">>(d: CompDealInfo, comps: Record<string, T>): T | undefined {
   // Reference numbers repeat across brands (Rolex 15210, Audemars Piguet 15210).
   const brand = brandIn(`${d.brand} ${d.title}`);
-  const sameBrand = (c: SavedComp) => !brand || (brandIn(c.label) ?? brand) === brand;
+  const sameBrand = (c: T) => !brand || (brandIn(c.label) ?? brand) === brand;
   const direct = comps[keyFromQuery(queryForDeal(d))];
   if (direct && sameBrand(direct)) return direct;
   for (const ref of refTokens(`${d.brand} ${d.title}`)) {
@@ -158,6 +158,9 @@ export function researchUrl(query: string): string {
 export function chrono24Url(query: string): string {
   return `https://www.chrono24.com/search/index.htm?query=${enc(query)}&dosearch=true`;
 }
+
+/** The same search, cheapest first, for finding who you'd be selling against. */
+export const chrono24CheapestUrl = (query: string) => `${chrono24Url(query)}&sortorder=1&pageSize=120`;
 
 /** Public eBay sold + completed wristwatch results, newest first. */
 export function soldSearchUrl(query: string): string {

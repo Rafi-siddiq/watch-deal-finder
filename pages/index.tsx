@@ -7,7 +7,9 @@ import DealCard from "@/components/DealCard";
 import DealPanel from "@/components/DealPanel";
 import DropsPanel from "@/components/DropsPanel";
 import type { SavedComp } from "@/lib/comps/types";
+import { readChrono24, type Chrono24Check } from "@/lib/comps/chrono24";
 import { findComp } from "@/lib/comps/key";
+import { isProvenFlip, levelOf, resaleFor, type Level, type Resale } from "@/lib/comps/resale";
 import { isForSalePaste, onlyNewWatches, parseManyWatches } from "@/lib/comps/parse";
 import { DEFAULT_COSTS, type ResaleCosts } from "@/lib/comps/maxPay";
 import SoldPrices from "@/components/SoldPrices";
@@ -109,6 +111,8 @@ export default function Dashboard() {
   const [costs, setCosts] = useState<ResaleCosts>(DEFAULT_COSTS);
   /** Saved sold-price comps, by reference/model key (see lib/comps). */
   const [comps, setComps] = useState<Record<string, SavedComp>>({});
+  /** Chrono24 pages copied so far, by the same keys. */
+  const [checks, setChecks] = useState<Record<string, Chrono24Check>>({});
 
   async function loadDeals(): Promise<Deal[] | null> {
     const res = await fetch("/api/deals");
@@ -172,7 +176,11 @@ export default function Dashboard() {
     // Saved sold prices: one request per page load, separate from the deals so either can fail alone.
     fetch("/api/comps")
       .then((r) => r.json())
-      .then((j) => active && j.ok && setComps(j.comps as Record<string, SavedComp>))
+      .then((j) => {
+        if (!active || !j.ok) return;
+        setComps(j.comps as Record<string, SavedComp>);
+        setChecks((j.checks as Record<string, Chrono24Check>) ?? {});
+      })
       .catch(() => {});
     (async () => {
       try {
@@ -316,10 +324,28 @@ export default function Dashboard() {
   const isTucked = (d: Deal) => hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip";
   const hiddenInTab = inTab.filter((d) => hidden.has(`${d.source}:${d.id}`)).length;
   const skippedInTab = inTab.filter((d) => d.ai?.verdict === "skip" && !hidden.has(`${d.source}:${d.id}`)).length;
+  /** What is known about each deal's price, worked out once per load or save. */
+  const priced = useMemo(
+    () =>
+      new Map(
+        deals.map((d): [string, { comp?: SavedComp; check?: Chrono24Check; resale: Resale | null; level: Level; top: boolean }] => {
+          const comp = findComp(d, comps);
+          const check = findComp(d, checks);
+          const resale = resaleFor(comp, check, costs);
+          return [`${d.source}:${d.id}`, { comp, check, resale, level: levelOf(d, resale, check), top: isProvenFlip(d.price, resale, costs) && !maybeSold(d) }];
+        })
+      ),
+    [deals, comps, checks, costs]
+  );
+  const openPrice = priced.get(openKey);
   const rows = useMemo(
-    () => inTab.filter((d) => showHidden || !isTucked(d)).sort(sort === "newest" ? byNewest : rank),
+    () => {
+      const top = (d: Deal) => Number(priced.get(`${d.source}:${d.id}`)?.top ?? false);
+      const order = sort === "newest" ? byNewest : rank;
+      return inTab.filter((d) => showHidden || !isTucked(d)).sort((a, b) => top(b) - top(a) || order(a, b));
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [inTab, hidden, showHidden, sort]
+    [inTab, hidden, showHidden, sort, priced]
   );
   /** The saved watch being refreshed, and what the last refresh did. */
   const [refreshing, setRefreshing] = useState({ label: "", key: "" });
@@ -348,14 +374,26 @@ export default function Dashboard() {
       return `Not saved: ${(e as Error).message}. Try again.`;
     }
   });
-  function refresh(label: string, key: string) {
+  const chrono = useCopiedPage(async (text) => {
+    const { label, key } = refreshing;
+    const read = readChrono24(text, key, label);
+    if ("problem" in read) return read.problem;
+    try {
+      const res = await fetch("/api/comps", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "chrono24", key, label, check: read.check }) });
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error);
+      setChecks((prev) => ({ ...prev, [key]: j.check as Chrono24Check }));
+      setUpdated({ key, text: `Read ${read.check.n} Chrono24 listing${read.check.n === 1 ? "" : "s"} for ${label}.` });
+    } catch (e) {
+      return `Not saved: ${(e as Error).message}. Try again.`;
+    }
+  }, "chrono24");
+  function startCopy(page: typeof copied, label: string, key: string) {
     setRefreshing({ label, key });
     setUpdated({ key: "", text: "" });
-    copied.start(label);
+    page.start(label);
   }
-
-  /** Saved sold prices for each deal, worked out once per load or save. */
-  const compByDeal = useMemo(() => new Map(deals.map((d) => [`${d.source}:${d.id}`, findComp(d, comps)])), [deals, comps]);
+  const refresh = (label: string, key: string) => startCopy(copied, label, key);
   const newInTab = rows.filter(isNew).length;
   const visibleRows = showAll || q ? rows : rows.slice(0, TOP_N);
 
@@ -462,6 +500,9 @@ export default function Dashboard() {
                 </select>
               </div>
               {tab !== "all" && <p className="mt-3 text-[14px] text-muted">{activeTab.blurb}</p>}
+              <p className="mt-3 text-[13px] text-muted">
+                <span className="font-medium text-success">Proven</span>: 3+ sales you saved. <span className="font-medium text-foreground">Likely</span>: 8+ asking prices for that reference, or your Chrono24 check. <span className="font-medium text-foreground">Rough</span>: check before buying. Proven flips come first.
+              </p>
 
               <div className="mt-6">
                 {loading ? (
@@ -491,7 +532,8 @@ export default function Dashboard() {
                           deal={d}
                           href={`/?deal=${encodeURIComponent(key)}`}
                           dim={isTucked(d) || maybeSold(d)}
-                          comp={compByDeal.get(key)}
+                          resale={priced.get(key)?.resale ?? null}
+                          level={priced.get(key)?.level ?? "rough"}
                           costs={costs}
                           isNew={isNew(d)}
                         />
@@ -528,10 +570,15 @@ export default function Dashboard() {
                     markSold(openDeal);
                   }}
                   onStillUp={() => stillUp(openDeal)}
-                  comp={compByDeal.get(openKey)}
+                  comp={openPrice?.comp}
+                  check={openPrice?.check}
+                  resale={openPrice?.resale ?? null}
+                  level={openPrice?.level ?? "rough"}
                   costs={costs}
                   page={copied}
-                  updated={updated.key && updated.key === compByDeal.get(openKey)?.key ? updated.text : ""}
+                  chrono={chrono}
+                  updated={updated.key && (updated.key === openPrice?.comp?.key || updated.key === openPrice?.check?.key) ? updated.text : ""}
+                  onChrono24={(label, key) => startCopy(chrono, label, key)}
                   onRefresh={refresh}
                   onSoldPrices={() => go("sold", openDeal)}
                   onClose={closeDeal}

@@ -510,9 +510,12 @@ const PLATED = /\bgold[- ]?(?:tone|plated?|filled|fill|capped)\b|\bcap[- ]?gold\
 /** eBay quartz: comps come mostly from automatic asks, so these looked far cheaper than they resell. */
 const EBAY_QUARTZ = /\bquartz\b|\bqz\b/i;
 
+/** A spare crystal, sold by the watches it fits: "Seiko LM Special Cut Glass 5216-6020 Unused 187 Watch". */
+const SPARE_GLASS = /\bcut glass\b.*\bunused\b/i;
+
 /** Listings the scanner never keeps, by title. Also used to prune deals stored before a rule was added. */
 export function excludedListing(source: string, title: string): boolean {
-  if (NOT_WATCH.test(title) || ROUGH.test(title) || PLATED.test(title)) return true;
+  if (NOT_WATCH.test(title) || SPARE_GLASS.test(title) || ROUGH.test(title) || PLATED.test(title)) return true;
   return source === "ebay" && (EBAY_VINTAGE.test(title) || EBAY_QUARTZ.test(title));
 }
 

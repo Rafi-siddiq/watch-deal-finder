@@ -1,7 +1,7 @@
 // Which listings count as the same watch when a title has no usable reference.
 // Guards the bug where a $475 TAG Heuer 2000 was priced against every blue TAG ("2000" was read as a year).
 // Run: npx tsx scripts/same-model-test.ts   (exits non-zero on failure)
-import { mixedPrices, modelWords, sameModel } from "../lib/watchrecon";
+import { excludedListing, mixedPrices, modelWords, sameModel } from "../lib/watchrecon";
 
 const fails: string[] = [];
 let ran = 0;
@@ -34,6 +34,9 @@ for (const [title, other, want] of [
 
 eq("one watch", mixedPrices([400, 425, 450, 500, 560]), false);
 eq("many watches", mixedPrices([400, 600, 1500, 2400, 3000]), true);
+
+eq("a spare crystal", excludedListing("ebay", "Seiko LM Special Cut Glass 5216-6020 Unused 187 Watch"), true);
+eq("a watch with a cut glass crystal", excludedListing("ebay", "Seiko Lord Matic Special 5216-6020 Cut Glass Automatic"), false);
 
 if (fails.length) {
   console.error(fails.join("\n"));

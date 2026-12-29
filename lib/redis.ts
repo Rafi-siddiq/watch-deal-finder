@@ -250,6 +250,22 @@ export async function compsLoadAll<T>(): Promise<Record<string, T>> {
   return out;
 }
 
+const CHRONO24_KEY = "chrono24:checks"; // hash: field = comp key -> Chrono24Check JSON (asking prices, see lib/comps/chrono24.ts)
+
+/** Save one Chrono24 check. */
+export async function chrono24Save(field: string, check: unknown): Promise<void> {
+  await redis().hset(CHRONO24_KEY, { [field]: JSON.stringify(check) });
+}
+
+/** Every Chrono24 check in one command. */
+export async function chrono24LoadAll<T>(): Promise<Record<string, T>> {
+  const map = (await redis().hgetall<Record<string, string | T>>(CHRONO24_KEY)) ?? {};
+  return Object.fromEntries(Object.entries(map).flatMap(([k, v]) => {
+    const parsed = typeof v === "string" ? safeParse<T>(v) : v;
+    return parsed ? [[k, parsed]] : [];
+  }));
+}
+
 /** Remove a saved comp. */
 export async function compsDelete(...fields: string[]): Promise<void> {
   await redis().hdel(COMPS_KEY, ...fields);

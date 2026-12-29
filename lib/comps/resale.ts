@@ -1,0 +1,41 @@
+import type { SavedComp } from "./types.ts";
+import { checkIsFresh, type Chrono24Check } from "./chrono24.ts";
+import { profitAt, type ResaleCosts } from "./maxPay.ts";
+import { provenPrice, type Typical } from "./stats.ts";
+
+export interface Resale {
+  /** What to plan on selling it for. */
+  price: number;
+  /** Real sales behind it, when there are enough. */
+  sold: Typical | null;
+  /** The cheapest US seller on Chrono24 sets the price: buyers won't pay more than that. */
+  capped: boolean;
+}
+
+/** What a watch should resell for: real sales, but never more than the cheapest US ask on Chrono24. */
+export function resaleFor(comp: SavedComp | undefined, check: Chrono24Check | undefined, costs: ResaleCosts, now = Date.now()): Resale | null {
+  const sold = comp ? provenPrice(comp, costs.sellOn) : null;
+  const rival = check && checkIsFresh(check, now) ? check.usLow : undefined;
+  if (rival !== undefined && (!sold || rival < sold.median)) return { price: rival, sold, capped: true };
+  return sold ? { price: sold.median, sold, capped: false } : null;
+}
+
+export type Level = "proven" | "likely" | "rough";
+export const LEVEL: Record<Level, string> = { proven: "Proven", likely: "Likely", rough: "Rough" };
+
+/** Asking prices for one reference needed before they count as a good lead. */
+const MANY_ASKS = 8;
+const MANY_US_ASKS = 3;
+
+/** How far to trust a deal's price: real sales, many asks for the same reference, or a rough guess. */
+export function levelOf(d: { compBasis?: string; compCount?: number }, resale: Resale | null, check: Chrono24Check | undefined, now = Date.now()): Level {
+  if (resale?.sold) return "proven";
+  if (check && checkIsFresh(check, now) && check.usN >= MANY_US_ASKS) return "likely";
+  const sameRef = Boolean(d.compBasis) && !/^(?:same model|similar listings|model table|your saved)/.test(d.compBasis!);
+  return sameRef && (d.compCount ?? 0) >= MANY_ASKS ? "likely" : "rough";
+}
+
+/** Real sales say it clears your profit. These go to the top. */
+export function isProvenFlip(price: number, resale: Resale | null, costs: ResaleCosts): boolean {
+  return Boolean(resale?.sold) && profitAt(resale!.price, price, costs) >= costs.profit;
+}

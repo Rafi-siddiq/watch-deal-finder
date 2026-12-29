@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { AiReview, Deal } from "@/lib/types";
 import type { SavedComp } from "@/lib/comps/types";
-import { compFlags, provenPrice, typicalPrice } from "@/lib/comps/stats";
+import { CHECK_GOOD_FOR_DAYS, checkIsFresh, type Chrono24Check } from "@/lib/comps/chrono24";
+import { LEVEL, type Level, type Resale } from "@/lib/comps/resale";
+import { compFlags, typicalPrice } from "@/lib/comps/stats";
 import { venueLabel } from "@/lib/comps/venues";
 import { maxPay, profitAt, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney, fmtWhen, offerFor, draftOfferMessage, maybeSold, medianAsk, postedAgo, sellsFast, recentlyVerified } from "@/components/dealUtils";
 import CopyBack from "@/components/CopyBack";
 import { btn, LinkOut } from "@/components/ui";
 import type { CopiedPage } from "@/components/useCopiedPage";
-import { keyFromQuery, queryForDeal, researchUrl } from "@/lib/comps/key";
+import { chrono24CheapestUrl, keyFromQuery, queryForDeal, researchUrl } from "@/lib/comps/key";
 
 /** Bigger copy of an eBay photo (search results carry a 225px one). */
 const bigPhoto = (url: string) => url.replace(/(i\.ebayimg\.com\/.*\/s-l)\d+\./, "$1500.");
@@ -32,14 +34,12 @@ export function Photo({ url, className = "" }: { url?: string; className?: strin
 
 type Figure = { label: string; value: string; tone?: string };
 
-/** Sold prices when saved; otherwise only what other sellers ask, never a profit. */
-function figures(d: Deal, comp: SavedComp | undefined, costs: ResaleCosts): Figure[] {
+/** Profit from sold prices or the cheapest Chrono24 rival; otherwise only what other sellers ask. */
+function figures(d: Deal, resale: Resale | null, costs: ResaleCosts): Figure[] {
   const ask = { label: "Asking", value: fmtMoney(d.price) };
-  const proven = comp && provenPrice(comp, costs.sellOn);
-  if (proven) {
-    const sold = proven.median;
-    const profit = profitAt(sold, d.price, costs);
-    return [ask, { label: "Sold for", value: fmtMoney(sold) }, { label: "Your profit", value: fmtMoney(profit), tone: profit >= costs.profit ? "text-success" : profit > 0 ? "text-warning" : "text-danger" }];
+  if (resale) {
+    const profit = profitAt(resale.price, d.price, costs);
+    return [ask, { label: resale.capped ? "Chrono24 low" : "Sold for", value: fmtMoney(resale.price) }, { label: resale.capped ? "Profit at most" : "Your profit", value: fmtMoney(profit), tone: profit >= costs.profit ? "text-success" : profit > 0 ? "text-warning" : "text-danger" }];
   }
   const others = medianAsk(d);
   const under = Math.round((1 - d.price / others) * 100);
@@ -109,10 +109,15 @@ export default function DealPanel({
   onMarkSold,
   onStillUp,
   comp,
+  check,
+  resale,
+  level,
   costs,
   page,
+  chrono,
   updated,
   onRefresh,
+  onChrono24,
   onSoldPrices,
   onClose,
 }: {
@@ -124,13 +129,21 @@ export default function DealPanel({
   onStillUp: () => void;
   /** Saved sold prices for this reference, if any. */
   comp?: SavedComp;
+  /** The last Chrono24 page copied for this reference, if any. */
+  check?: Chrono24Check;
+  resale: Resale | null;
+  level: Level;
   costs: ResaleCosts;
   /** The eBay page being waited for, if any. */
   page: CopiedPage;
+  /** The Chrono24 page being waited for, if any. */
+  chrono: CopiedPage;
   /** What the last refresh did. */
   updated: string;
   /** Starts waiting for a fresh eBay page for this watch. */
   onRefresh: (label: string, key: string) => void;
+  /** Starts waiting for a Chrono24 page for this watch. */
+  onChrono24: (label: string, key: string) => void;
   /** Opens the Sold prices page for this deal. */
   onSoldPrices: () => void;
   onClose: () => void;
@@ -150,8 +163,9 @@ export default function DealPanel({
   const key = comp?.key.startsWith("ref:") ? comp.key : keyFromQuery(query);
   const canRefresh = key.startsWith("ref:");
   const typical = comp ? typicalPrice(comp, costs.sellOn) : null;
-  const proven = comp ? provenPrice(comp, costs.sellOn) : null;
-  const limit = proven ? maxPay(proven.median, costs) : undefined;
+  const proven = resale?.sold;
+  const limit = resale ? maxPay(resale.price, costs) : undefined;
+  const checkFresh = check && checkIsFresh(check);
   const { offer, basis } = offerFor(d, limit);
   const message = draftOfferMessage(d, offer);
   const compWarnings = comp ? compFlags(comp) : [];
@@ -195,10 +209,17 @@ export default function DealPanel({
               {!d.withinBudget && <span className="text-warning">, over budget</span>}
             </p>
 
-            <Figures items={figures(d, comp, costs)} />
+            <Figures items={figures(d, resale, costs)} />
 
             <p className="mt-3 text-[14px] text-muted">
-              {comp && typical && !proven ? (
+              <span className="font-medium text-foreground">{LEVEL[level]} price. </span>
+              {resale?.capped ? (
+                <>
+                  <span className="font-medium text-foreground">Pay at most {fmtMoney(limit ?? 0)}. </span>
+                  The cheapest US seller on Chrono24 asks {fmtMoney(resale.price)}, so yours has to match that.
+                  {typical && ` Your ${typical.n} saved sale${typical.n === 1 ? "" : "s"} had a middle price of ${fmtMoney(typical.median)}.`}
+                </>
+              ) : comp && typical && !proven ? (
                 <>
                   <span className="font-medium text-foreground">Not enough sales to show a profit. </span>
                   You saved {typical.n} sale{typical.n === 1 ? "" : "s"} at {typical.low === typical.high ? fmtMoney(typical.low) : `${fmtMoney(typical.low)} to ${fmtMoney(typical.high)}`} for {comp.label}. Get 3 or more, from different sellers.
@@ -212,19 +233,34 @@ export default function DealPanel({
               ) : (
                 <>
                   {d.compCount ? `Compared with ${d.compCount} asking price${d.compCount === 1 ? "" : "s"}` : "Compared with a typical asking price"}
-                  {d.compBasis?.startsWith("same model") && " for this model, matched by name"}. Check sold prices to see your profit.
+                  {d.compBasis?.startsWith("same model") && " for this model, matched by name"}. Check sold prices or Chrono24 to see your profit.
                 </>
               )}
             </p>
+            {check && (
+              <p className="mt-2 text-[14px] text-muted">
+                {!checkFresh ? (
+                  <span className="text-warning">Your Chrono24 check is over {CHECK_GOOD_FOR_DAYS} days old, so it isn&apos;t used. Check it again.</span>
+                ) : (
+                  <>
+                    Chrono24: {check.usLow ? `${check.usN} in the US from ${fmtMoney(check.usLow)}${check.usN > 2 && check.usMedian ? `, middle ${fmtMoney(check.usMedian)}` : ""}` : "none in the US"}
+                    {check.low < (check.usLow ?? Infinity) && `, cheapest overseas ${fmtMoney(check.low)}`}.
+                    {check.unread > 0 && ` ${check.unread} more weren't on the page you copied, so there may be a cheaper one.`}
+                  </>
+                )}
+              </p>
+            )}
 
-            {canRefresh && !page.waiting && (
+            {canRefresh && !page.waiting && !chrono.waiting && (
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
                 <LinkOut href={researchUrl(query)} onClick={() => onRefresh(query, key)}>{comp ? "Refresh sold prices" : "Get sold prices"}</LinkOut>
+                <LinkOut href={chrono24CheapestUrl(query)} onClick={() => onChrono24(query, key)}>{check ? "Check Chrono24 again" : "Check Chrono24"}</LinkOut>
                 {comp && <span className="text-[13px] text-muted">Updated {new Date(comp.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
               </div>
             )}
             <CopyBack page={page} className="mt-4" />
-            {updated && !page.waiting && <p role="status" className="mt-3 text-[14px] text-success">{updated}</p>}
+            <CopyBack page={chrono} className="mt-4" />
+            {updated && !page.waiting && !chrono.waiting && <p role="status" className="mt-3 text-[14px] text-success">{updated}</p>}
 
             {maybeSold(d) && (
               <p className="mt-4 text-[14px] text-warning">
@@ -235,8 +271,8 @@ export default function DealPanel({
             )}
             {(d.flags ?? []).map((f) => <p key={f} className="mt-4 text-[14px] text-warning">{f}</p>)}
 
-            {/* The note was written from asking prices, so real sold prices replace it. */}
-            {!proven && d.ai?.note && (
+            {/* The note was written from asking prices, so sold prices or a Chrono24 check replace it. */}
+            {!resale && d.ai?.note && (
               <Section title="Claude's note">
                 <p>{verdict && <span className={`font-medium ${verdict.tone}`}>{verdict.label}. </span>}{d.ai.note}</p>
               </Section>

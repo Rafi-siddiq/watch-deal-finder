@@ -1,14 +1,16 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { compsDelete, compsGet, compsLoadAll, compsSave, compsSaveMany } from "@/lib/redis";
+import { chrono24LoadAll, chrono24Save, compsDelete, compsGet, compsLoadAll, compsSave, compsSaveMany } from "@/lib/redis";
 import { addSales, condense, mergeSales, upgradeComp } from "@/lib/comps/stats";
+import type { Chrono24Check } from "@/lib/comps/chrono24";
 import { VENUES } from "@/lib/comps/venues";
 import type { SavedComp, VenueSales } from "@/lib/comps/types";
 
 /**
  * Sold-price comps, entered by hand (pasted from eBay, Chrono24 or anywhere else).
- *   GET                                   -> { comps: Record<key, SavedComp> }
+ *   GET                                   -> { comps: Record<key, SavedComp>, checks: Record<key, Chrono24Check> }
  *   POST { action:"save", key, label, venue, samples:[{price,qty?,soldDate?}] } -> { comp }
  *   POST { action:"saveMany", venue, watches:[{key,label,samples}] } -> { comps }   (adds to what is saved)
+ *   POST { action:"chrono24", key, label, check:{usLow?,usMedian?,usN,low,n,unread} } -> { check }
  *   POST { action:"delete", key }
  * Only numbers and dates are stored: no seller names, item links or photos.
  */
@@ -31,7 +33,8 @@ function cleanSales(samples: unknown): VenueSales["sales"] {
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
     if (req.method === "GET") {
-      const all = await compsLoadAll<SavedComp>();
+      // The Chrono24 checks are an extra: sold prices still load without them.
+      const [all, checks] = await Promise.all([compsLoadAll<SavedComp>(), chrono24LoadAll<Chrono24Check>().catch(() => ({}))]);
       const { comps, removed } = condense(Object.fromEntries(Object.entries(all).map(([k, c]) => [k, upgradeComp(c)])));
       // Only when a watch was saved under two spellings: keep the joined entry, then drop the old ones.
       if (removed.length) {
@@ -39,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         if (Object.keys(joined).length) await compsSaveMany(joined);
         await compsDelete(...removed);
       }
-      return res.status(200).json({ ok: true, comps });
+      return res.status(200).json({ ok: true, comps, checks });
     }
     if (req.method !== "POST") {
       res.setHeader("Allow", "GET, POST");
@@ -70,6 +73,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const key = typeof body.key === "string" ? body.key.slice(0, 120) : "";
     if (!key) return res.status(400).json({ ok: false, error: "key required" });
+
+    if (body.action === "chrono24") {
+      const c = (body.check ?? {}) as Record<string, unknown>;
+      const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 10_000_000 ? Math.round(v) : undefined);
+      const [low, n, usN] = [num(c.low), num(c.n), num(c.usN)];
+      if (!/^ref:[a-z0-9.-]{3,40}$/.test(key) || !low || !n || usN === undefined) return res.status(400).json({ ok: false, error: "no valid prices to save" });
+      const label = typeof body.label === "string" ? body.label.slice(0, 120) : key;
+      const check: Chrono24Check = { key, label, at: Date.now(), usLow: usN ? num(c.usLow) || undefined : undefined, usMedian: usN ? num(c.usMedian) || undefined : undefined, usN, low, n, unread: num(c.unread) ?? 0 };
+      await chrono24Save(key, check);
+      return res.status(200).json({ ok: true, check });
+    }
 
     if (body.action === "delete") {
       await compsDelete(key);

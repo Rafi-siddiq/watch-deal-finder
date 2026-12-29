@@ -4,6 +4,8 @@ import { isForSalePaste, onlyNewWatches, parseManyWatches, parseSoldPaste } from
 import { addSales, compFlags, condense, mergeSales, provenPrice, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
+import { isChrono24Page, readChrono24 } from "../lib/comps/chrono24.ts";
+import { isProvenFlip, levelOf, resaleFor } from "../lib/comps/resale.ts";
 import { nextSearches } from "../lib/comps/next.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
 
@@ -189,6 +191,52 @@ const next = nextSearches([
 ], { "ref:91450": { key: "ref:91450", label: "Tudor 91450" } as SavedComp }, new Set(["ref:633.3649"]));
 eq("lookups: saved, dear, unnamed and skipped watches left out, numbers kept with their brand", next.map((s) => [s.query, s.deals]), [["(RK-AV0B03B OR 2511.31.00)", 3], ["Oris (7551 OR 7461)", 2]]);
 eq("lookups stay short enough to search", nextSearches(Array.from({ length: 30 }, (_, i) => nd(`Omega 2511.${10 + i}`, 900, i)), {}).every((s) => s.watches.length <= 7 && s.query.length <= 95), true);
+
+// A copied Chrono24 results page: price, shipping and country on their own lines, ads for other watches at the end.
+const listing = (title: string, price: string, ship: string, country: string) => `${title}\n\nGo to slide 1\nPopular\n\nOmega Seamaster Aqua Terra\n\n${title}\n\n$${price}\n\n${ship}\n\n\n${country}\n\nCertified optional\n`;
+const c24 = (rows: string[], total = rows.length, ref: string | null = "231.10.42.21.03.003") =>
+  `Have you tried the Chrono24 app?\nto $2,200\n${total} listings including promoted listings \nSort by\n\nRelevance\n${rows.join("")}Our Recommendations for You\n\nNorqain\n\n$ 1,798\n\n+ $ 57 for shipping\n\n\nUS\n${ref ? `Reference number\t${ref}\n` : ""}`;
+const AT = "ref:231.10.42.21.03.003";
+const omegaPage = c24([
+  listing("Full Set Polished", "3,400", "+ $126 for shipping", "JP"),
+  listing("Blue Teak", "4,290", "Free shipping", "US"),
+  listing("Box & Papers", "4,100", "+ $100 for shipping", "US"),
+  listing("Bracelet only", "900", "Free shipping", "US"),
+  listing("Warranty 2028", "4,632", "Plus shipping", "CA"),
+  listing("Spectre", "4,150", "Free shipping", "US"),
+], 71);
+const read = readChrono24(omegaPage, AT, "Omega 231.10.42.21.03.003", 1000);
+const chk = "check" in read ? read.check : null;
+eq("chrono24: page is recognised", [isChrono24Page(omegaPage), isChrono24Page(real)], [true, false]);
+eq("chrono24: US, overseas, parts and ads left out", chk, { key: AT, label: "Omega 231.10.42.21.03.003", at: 1000, usLow: 4150, usMedian: 4200, usN: 3, low: 3526, n: 5, unread: 66 });
+eq("chrono24: another watch's page is refused", "problem" in readChrono24(omegaPage, "ref:79950", "Tudor 79950"), true);
+const mixed = c24([listing("Tudor Ranger 79950 full set", "2,700", "Free shipping", "US"), listing("Tudor Black Bay 79030N", "1,900", "Free shipping", "US")], 2, null);
+const ranger = readChrono24(mixed, "ref:79950", "Tudor 79950");
+eq("chrono24: a mixed search keeps only this watch", "check" in ranger ? [ranger.check.usLow, ranger.check.n] : ranger, [2700, 1]);
+const oris = readChrono24(c24([listing("Pointer Date", "850", "Free shipping", "US")], 1, "7551"), "ref:7551", "Oris 7551");
+eq("chrono24: refs that need their brand", "check" in oris ? oris.check.usLow : oris, 850);
+const gs = readChrono24(c24([listing("Spring Drive", "2,300", "Free shipping", "US")], 1, "SBGP005G"), "ref:sbgp005", "Grand Seiko SBGP005");
+eq("chrono24: Grand Seiko's extra G", "check" in gs ? gs.check.usLow : gs, 2300);
+const euros = readChrono24(omegaPage.replaceAll("$", "€"), AT, "Omega 231.10.42.21.03.003");
+eq("chrono24: euros are refused", "problem" in euros && /USD/.test(euros.problem), true);
+const rising = readChrono24(c24(["3,000", "3,100", "3,200", "3,300", "3,400", "3,500"].map((p) => listing("x", p, "Free shipping", "US")), 90), AT, "Omega 231.10.42.21.03.003");
+eq("chrono24: cheapest first needs no second page", "check" in rising ? rising.check.unread : rising, 0);
+
+const sold3 = addSales(undefined, AT, "Omega 231.10.42.21.03.003", "ebay", [{ price: 4500 }, { price: 4600 }, { price: 4700 }])!;
+const once = addSales(undefined, AT, "Omega 231.10.42.21.03.003", "ebay", [{ price: 4583, qty: 2 }])!;
+const resaleAt = (c: Parameters<typeof resaleFor>[0], k = chk ?? undefined, now = 2000) => resaleFor(c, k, DEFAULT_COSTS, now);
+const dearer = resaleAt(sold3, { ...chk!, usLow: 5000 });
+eq("resale: the cheapest US rival caps real sales", [resaleAt(sold3)?.price, resaleAt(sold3)?.capped], [4150, true]);
+eq("resale: the Omega makes $45, not $450", profitAt(resaleAt(once)!.price, 3800, DEFAULT_COSTS), 45);
+eq("resale: a dearer rival changes nothing", [dearer?.price, dearer?.capped], [4600, false]);
+eq("resale: an old check is ignored", resaleAt(once, chk!, 1000 + 15 * 86_400_000), null);
+eq("resale: nobody in the US sets no price", resaleAt(undefined, { ...chk!, usLow: undefined, usN: 0 }), null);
+const asksLevel = (compBasis: string, compCount: number) => levelOf({ compBasis, compCount }, null, undefined);
+eq("levels", [
+  levelOf({}, resaleAt(sold3), chk!, 2000), levelOf({}, resaleAt(undefined), chk!, 2000), asksLevel("79950: sells ~$2565", 82), asksLevel("79950: sells ~$2565", 7),
+  asksLevel("same model: sells ~$300", 20), asksLevel("your saved sales: sells ~$4583", 2), levelOf({}, null, undefined),
+], ["proven", "likely", "likely", "rough", "rough", "rough", "rough"]);
+eq("proven flips need real sales and your profit", [isProvenFlip(3000, resaleAt(sold3), DEFAULT_COSTS), isProvenFlip(3800, resaleAt(sold3), DEFAULT_COSTS), isProvenFlip(3000, resaleAt(undefined), DEFAULT_COSTS)], [true, false, false]);
 
 if (fails.length) {
   console.error(fails.join("\n"));

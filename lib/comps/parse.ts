@@ -179,6 +179,9 @@ function judge(rows: Candidate[], ref?: string): void {
 }
 
 /** True when sales were found but every watch among them is new, so there is no used price. */
+/** Parts, broken watches and replicas, going by the title. */
+export const notAWholeWatch = (title: string) => NOT_WORKING.test(title) || NOT_REAL.test(title) || PIECE_ONLY.test(title) || SPARE.test(title);
+
 export function onlyNewWatches(rows: Candidate[]): boolean {
   return !rows.some((r) => r.include) && rows.some((r) => r.reason?.endsWith(DEALER) || r.reason?.startsWith("Unworn"));
 }

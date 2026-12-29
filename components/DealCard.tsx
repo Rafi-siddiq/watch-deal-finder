@@ -1,18 +1,16 @@
 import Link from "next/link";
 import type { Deal } from "@/lib/types";
-import type { SavedComp } from "@/lib/comps/types";
-import { provenPrice } from "@/lib/comps/stats";
+import { LEVEL, type Level, type Resale } from "@/lib/comps/resale";
 import { profitAt, type ResaleCosts } from "@/lib/comps/maxPay";
 import { fmtMoney, maybeSold, medianAsk } from "@/components/dealUtils";
 import { Photo, whenLabel } from "@/components/DealPanel";
 
-/** The one thing to know: real profit when enough sold prices are saved, else how it compares with other asks. */
-function signal(d: Deal, comp: SavedComp | undefined, costs: ResaleCosts): { text: string; tone: string } {
-  const sold = comp && provenPrice(comp, costs.sellOn);
-  if (sold) {
-    const profit = profitAt(sold.median, d.price, costs);
+/** The one thing to know: the profit when sold prices or a Chrono24 check give one, else how it compares with other asks. */
+function signal(d: Deal, resale: Resale | null, costs: ResaleCosts): { text: string; tone: string } {
+  if (resale) {
+    const profit = profitAt(resale.price, d.price, costs);
     return profit > 0
-      ? { text: `Make ${fmtMoney(profit)}`, tone: profit >= costs.profit ? "text-success" : "text-warning" }
+      ? { text: `Make ${resale.capped ? "up to " : ""}${fmtMoney(profit)}`, tone: profit >= costs.profit ? "text-success" : "text-warning" }
       : { text: `Lose ${fmtMoney(-profit)}`, tone: "text-danger" };
   }
   const under = Math.round((1 - d.price / medianAsk(d)) * 100);
@@ -20,8 +18,8 @@ function signal(d: Deal, comp: SavedComp | undefined, costs: ResaleCosts): { tex
 }
 
 /** One deal in the grid: photo, price, name. Everything else is in the panel it opens. */
-export default function DealCard({ deal: d, href, dim, comp, costs, isNew }: { deal: Deal; href: string; dim: boolean; comp?: SavedComp; costs: ResaleCosts; isNew: boolean }) {
-  const s = signal(d, comp, costs);
+export default function DealCard({ deal: d, href, dim, resale, level, costs, isNew }: { deal: Deal; href: string; dim: boolean; resale: Resale | null; level: Level; costs: ResaleCosts; isNew: boolean }) {
+  const s = signal(d, resale, costs);
   const warn = Boolean(d.flags?.length) || d.ai?.verdict === "caution";
   return (
     <li className={dim ? "opacity-55" : ""}>
@@ -29,6 +27,7 @@ export default function DealCard({ deal: d, href, dim, comp, costs, isNew }: { d
         <span className="relative block overflow-hidden rounded-xl">
           <Photo url={d.imageUrl} className="transition-transform duration-300 group-hover:scale-[1.03]" />
           {isNew && <span className="absolute left-2 top-2 rounded-full bg-brand px-2 py-0.5 text-[12px] font-medium text-on-brand">New</span>}
+          <span className={`absolute right-2 top-2 rounded-full px-2 py-0.5 text-[12px] font-medium shadow-sm ${level === "proven" ? "bg-success text-background" : `bg-background ${level === "likely" ? "text-foreground" : "text-muted"}`}`}>{LEVEL[level]}</span>
         </span>
         <span className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-2">
           <span className="text-[17px] font-semibold tabular-nums tracking-tight">{fmtMoney(d.price)}</span>
