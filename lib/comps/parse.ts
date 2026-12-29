@@ -1,5 +1,5 @@
 import type { Candidate } from "./types";
-import { brandIn, refTokens } from "./key.ts";
+import { brandIn, refFromText, refTokens } from "./key.ts";
 
 const NOT_WORKING = /\b(?:for parts|parts only|parts or repair|(?:for|needs) repair|not working|non[- ]?working|doesn'?t work|broken|defective|as[- ]is|untested|spares)\b/i;
 const NOT_REAL = /\b(?:replica|homage|fake)\b/i;
@@ -226,7 +226,7 @@ export function parseManyWatches(text: string): { groups: WatchGroup[]; unplaced
     const id = `${c.title}|${c.price}|${c.soldDate ?? ""}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    const ref = refTokens(c.title)[0];
+    const ref = refFromText(c.title);
     if (!ref) unplaced.push(c);
     else byRef.set(ref, [...(byRef.get(ref) ?? []), c]);
   }

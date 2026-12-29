@@ -1,5 +1,5 @@
 import type { SavedComp } from "./types";
-import { brandIn, findComp, rawRefs, refTokens } from "./key.ts";
+import { brandIn, findComp, rawRefs, refFromText } from "./key.ts";
 import { provenPrice, upgradeComp } from "./stats.ts";
 
 /** Dearer than this isn't worth a lookup. */
@@ -37,7 +37,7 @@ export function hasSoldPrice(d: Pick<NextDeal, "brand" | "model" | "title">, com
 export function nextSearches(deals: NextDeal[], comps: Record<string, SavedComp>, skip: Set<string> = new Set()): NextSearch[] {
   const watches = new Map<string, { key: string; label: string; term: string; brand: string; deals: number; best: number }>();
   for (const d of deals) {
-    const ref = refTokens(d.title)[0];
+    const ref = refFromText(d.title);
     const key = `ref:${ref}`;
     if (!ref || !(d.price <= MAX_ASK) || skip.has(key) || hasSoldPrice(d, comps)) continue;
     const w = watches.get(key);
@@ -48,7 +48,7 @@ export function nextSearches(deals: NextDeal[], comps: Record<string, SavedComp>
     }
     const brand = brandIn(`${d.brand} ${d.title}`) ?? "";
     // Longines sellers mostly write the short number; other brands' sellers write it out.
-    const term = (ref.startsWith("l") ? ref : rawRefs(d.title)[0]).toUpperCase();
+    const term = (ref.startsWith("l") ? ref : rawRefs(d.title)[0] ?? ref).toUpperCase();
     if (!brand && /^\d+$/.test(term)) continue;
     watches.set(key, { key, label: `${brand} ${ref.toUpperCase()}`.trim(), term, brand, deals: 1, best: d.estimatedNetProfit || 0 });
   }

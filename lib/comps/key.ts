@@ -24,6 +24,40 @@ const REFS = new RegExp(
   "gi"
 );
 
+/** Seiko's four-letter references: SRPC93, SNXJ89, SKXA55, SMGG21. */
+const SEIKO_4_LETTERS = /\b(?:sn[dekxz]|srp|skx|smg)[a-z]\d{2}\b/gi;
+
+/** Formats that only mean a reference next to their own brand: Bulova 96K118, Citizen 4-900014, Longines 501-1002, Laco 862109. */
+const BRAND_REFS: Record<string, RegExp> = {
+  Bulova: /\b\d{2}[a-z]\d{2,3}\b/gi,
+  Citizen: /\b(?:\d-\d{6}|\d{2}-(?!19|20)\d{4})\b/g,
+  Longines: /\b\d{3}-\d{4}\b/g,
+  Laco: /\b86\d{4}\b/g,
+};
+
+/** Brands that name a watch with a bare number: Sinn 556i, Nomos 707.GB, Squale 1521, Raymond Weil 2970, Omega 2782. */
+const BRAND_NUMBERS: Record<string, RegExp> = {
+  Sinn: /\b[1-9]\d{2}(?=[a-z]{0,2}\b)/gi,
+  Nomos: /\b[1-9]\d{2}(?=[a-z]{0,2}\b)/gi,
+  Squale: /\by?1[0-8]\d{2}(?=[a-z]{0,2}\b)/gi,
+  "Raymond Weil": /\b[2-9]\d{3}\b/g,
+  Omega: /\b2[1-9]\d{2}\b/g,
+};
+/** Bare numbers that say something else: $1,650, cal. 2507, 200m, 12 hrs, 1545/3000. */
+const OTHER_NUMBERS = /[$€£]\s?[\d,.]+|\b\d{1,3}(?:,\d{3})+\b|\b(?:cal(?:iber|ibre)?|cb|movement)\b\.?\s*\d+|#\s?\w+|\/\s?\d+|\b\d+\s?(?:mm|m|ft|feet|meters?|atm|atmos|bar|khz|hz|bph|vph|hours?|hrs?|years?|yrs?|pcs|pieces|usd|eur|gbp|shipped)\b/gi;
+/** A year, or a number that reads as an asking price: 950, 1475, 2495. */
+const YEAR_OR_PRICE = /^(?:19|20)\d\d$|(?:00|25|50|75|95|99)$/;
+
+/**
+ * The bare number that names the watch, for the brands that use one. These only look up saved sold
+ * prices: rawRefs leaves them out, because other sellers' asks can't be searched by "556" alone.
+ */
+function modelNumber(text: string): string | undefined {
+  const re = BRAND_NUMBERS[brandIn(text) ?? ""];
+  const found = re && text.replace(OTHER_NUMBERS, " ").match(re);
+  return found?.map((x) => x.toLowerCase()).find((x) => !YEAR_OR_PRICE.test(x));
+}
+
 /**
  * One reference per watch: the parts that only change the dial, strap or finish are dropped,
  * because sellers leave them off or copy them wrong. Two spellings of a watch then share a price.
@@ -59,7 +93,7 @@ export function rawRefs(text: string): string[] {
     .replace(/\b\d{5}\s?(?:bph|vph|a\/h)\b|\b(?:18000|19800|21600|28800|36000)\b/gi, " ")
     .replace(/#\s?\w+/g, " ")
     .replace(/\b(?:19|20)\d\d-(?:19|20)\d\d\b/g, " ")
-    .replace(/\b(s[a-z]{2,3}\d{3})[jkp]\d\b/gi, "$1")
+    .replace(/\b(s[a-z]{2,3}\d{3}|s[a-z]{3}\d{2})[jkp]\d\b/gi, "$1")
     .replace(/\bm(\d{5}[a-z]{0,2})\b/gi, "$1")
     .replace(/\bl(\d)(\d{3})(\d)(\d{2})(\d)\b/gi, "L$1.$2.$3.$4.$5")
     .replace(/\bfc[\s-]?(\d{3})\/?([a-z0-9]*)/gi, "fc-$1$2")
@@ -69,11 +103,15 @@ export function rawRefs(text: string): string[] {
   if (/\bheuer\b/i.test(text)) t = t.replace(/\b([cws][a-z]{2}\d[a-z0-9]{2,4})\.[a-z]{2}\d{4}\b/gi, "$1");
   const found = t.match(REFS) ?? [];
   const tag = /\bheuer\b/i.test(text) ? t.match(/\b[cws][a-z]{2}\d[a-z]\d[a-z0-9]{1,2}\b/gi) ?? [] : [];
-  return [...tag, ...found].map((x) => x.toLowerCase()).filter((x) => !NOT_REF.test(x));
+  // First, since the same title often adds a case or caliber number that many watches share.
+  const byBrand = BRAND_REFS[brandIn(text) ?? ""];
+  const own = [...(t.match(SEIKO_4_LETTERS) ?? []), ...((byBrand && t.match(byBrand)) ?? [])];
+  return [...tag, ...own, ...found].map((x) => x.toLowerCase()).filter((x) => !NOT_REF.test(x));
 }
 
+/** The reference that names the watch in a text, or its bare model number (Sinn 556). */
 export function refFromText(text: string): string | undefined {
-  return refTokens(text)[0];
+  return refTokens(text)[0] ?? modelNumber(text);
 }
 
 /** Same reference -> same key however it was typed; falls back to the words themselves. */
@@ -106,7 +144,7 @@ export function queryForDeal(d: CompDealInfo): string {
   // The scanner sometimes keeps only the start of a reference (L3.782), so the title's comes first.
   // Longines sellers mostly write the short number, and it finds the long one too.
   const raw = rawRefs(text)[0];
-  const ref = (raw?.startsWith("l") ? sameWatch(raw) : raw)?.toUpperCase() ?? d.refNumber;
+  const ref = (raw?.startsWith("l") ? sameWatch(raw) : raw ?? modelNumber(text))?.toUpperCase() ?? d.refNumber;
   const brand = brandIn(text) ?? d.brand;
   return `${brand} ${ref ?? (d.model || modelFromTitle(d.title, brand))}`.trim();
 }
@@ -124,7 +162,8 @@ export function findComp<T extends Pick<SavedComp, "key" | "label">>(d: CompDeal
   }
   const title = d.title.toLowerCase();
   return Object.values(comps).find((c) => {
-    if (!c.key.startsWith("ref:") || !sameBrand(c)) return false;
+    // A bare number (Sinn 556) is only matched above, where prices and years are ruled out.
+    if (!c.key.startsWith("ref:") || /^ref:y?\d{3,4}$/.test(c.key) || !sameBrand(c)) return false;
     const ref = c.key.slice(4).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // Tudor writes 91450 as M91450 and 91450-0011; both are the same reference.
     return new RegExp(`(?:^|[^a-z0-9.])m?${ref}(?:[jkp]\\d)?(?![a-z0-9])`).test(title);

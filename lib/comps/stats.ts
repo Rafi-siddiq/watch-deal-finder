@@ -1,5 +1,5 @@
 import type { CompSample, PriceStats, SavedComp, Venue, VenueSales } from "./types";
-import { brandIn, refTokens } from "./key.ts";
+import { brandIn, refFromText } from "./key.ts";
 import { venueLabel } from "./venues.ts";
 
 export const STALE_AFTER_DAYS = 60;
@@ -63,16 +63,16 @@ export function addSales(prev: SavedComp | undefined, key: string, label: string
 
 /**
  * Saved prices with one entry per watch: spellings that now count as the same reference are
- * joined, and entries saved under something that isn't a reference ("1950S") are dropped.
+ * joined, entries saved by name whose name is now read as a reference move to it, and entries
+ * saved under something that isn't a reference ("1950S") are dropped.
  */
 export function condense(comps: Record<string, SavedComp>): { comps: Record<string, SavedComp>; removed: string[] } {
   const out: Record<string, SavedComp> = {};
   const removed: string[] = [];
   // Entries already under the right name first, so their label is kept.
-  const name = (c: SavedComp) => (c.key.startsWith("ref:") ? refTokens(c.label)[0] : undefined);
-  const entries = Object.values(comps).map((c) => ({ c, ref: name(c) }));
+  const entries = Object.values(comps).map((c) => ({ c, ref: refFromText(c.label) }));
   for (const { c, ref } of entries.sort((a, b) => Number(`ref:${b.ref}` === b.c.key) - Number(`ref:${a.ref}` === a.c.key))) {
-    if (!c.key.startsWith("ref:")) {
+    if (!c.key.startsWith("ref:") && !ref) {
       out[c.key] = c;
       continue;
     }

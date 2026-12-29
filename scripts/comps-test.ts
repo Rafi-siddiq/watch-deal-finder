@@ -164,7 +164,41 @@ for (const [title, want] of [
   ["Longines HydroConquest L3.782.4.96.9", "l3.782.4"],
   ["Omega Seamaster 166.010 cal 565", "166.010"],
   ["Mid-1960s Omega with ETA-2824 WR-100M", undefined],
+  ["Seiko 5 Sports SRPD75K1", "srpd75"],
+  ["Seiko Presage Cocktail Time STAR BAR SRPK75J1 / SARY239", "srpk75"],
+  ["BNIB Seiko Rotocall Digital 37mm (Ref. SMGG21P1)", "smgg21"],
+  ["2000s Seiko 5 SNXJ89 7S26-0500 Datejust Style", "snxj89"],
+  ["Bulova Accutron II Moonview 98B218 - 262 kHz", "98b218"],
+  ["Bulova Deep Sea Chronograph 666 Feet Valjoux 7733", undefined],
+  ["1972 Citizen Challenge Timer 4-900014 TA Cal. 8100A", "4-900014"],
+  ["1974 Citizen 67-9038 Automatic Flyback", "67-9038"],
+  ["Longines 5 Star Admiral 'Skin Diver' 501-1002", "501-1002"],
+  ["Laco Mojave 42 RB | Ref 862109.RB", "862109"],
 ] as const) eq(title, refTokens(title)[0], want);
+// Bare numbers name the watch for a few brands, and are never searched on their own.
+for (const [title, want] of [
+  ["Sinn 556 I RS on H-Link Bracelet", "556"],
+  ["Sinn 756S Chronograph. Full Kit.", "756"],
+  ["Sinn Pilot 104 WOS Limited Edition 104.0163 200pcs - $1999", "104.0163"],
+  ["Sinn EZM 3 200m - $950 shipped", undefined],
+  ["Nomos Club Campus 707.GB 36mm glassback", "707"],
+  ["Squale 1521 Ocean Leather - $600", "1521"],
+  ["Squale 1545GG.HTG Grey Rubber", "1545gg"],
+  ["Squale Y1545 Automatic Diver 200m 40mm", "y1545"],
+  ["Squale Corallo NOS 2008 Sky Blue", undefined],
+  ["Raymond Weil Parsifal 2970 $900 REPOST", "2970"],
+  ["Omega Constellation Ref 2782", "2782"],
+  ["Omega Planet Ocean Cal. 2507 $2,595", undefined],
+  ["Omega Seamaster asking 2495", undefined],
+  ["Gruen 556 Curvex", undefined],
+] as const) eq(title, refFromText(title), want);
+eq("bare numbers are left out of ask searches", refTokens("Sinn 556 I RS"), []);
+const sinn = { "ref:556": addSales(undefined, "ref:556", "Sinn 556", "ebay", [{ price: 900 }, { price: 1000 }, { price: 1100 }])! };
+eq("a bare number is only used for its own brand, not a price", [{ brand: "Sinn", title: "Sinn 556i RS Full Kit" }, { brand: "Gruen", title: "Gruen Curvex 556" }, { brand: "Sinn", title: "Sinn 856 UTC $556" }].map((d) => findComp({ ...d, model: "" }, sinn)?.key), ["ref:556", undefined, undefined]);
+eq("tidying keeps bare numbers", condense(sinn), { comps: sinn, removed: [] });
+const named = addSales(undefined, "model:squale-y1545", "Squale Y1545", "ebay", [{ price: 700 }])!;
+eq("a price saved by name moves to its reference", condense({ [named.key]: named }), { comps: { "ref:y1545": { ...named, key: "ref:y1545" } }, removed: ["model:squale-y1545"] });
+eq("many at once places bare numbers", parseManyWatches("Sinn 556 I Automatic $900\nSinn 556 A Automatic $1,000").groups.map((g) => [g.label, g.rows.length]), [["Sinn 556", 2]]);
 eq("a deal finds its price however the reference is typed", findComp({ brand: "Orient", model: "", title: "Orient Star RK AV0B03B Skeleton" }, { "ref:rk-av0b03b": { key: "ref:rk-av0b03b", label: "Orient Star RK-AV0B03B" } as SavedComp })?.key, "ref:rk-av0b03b");
 eq("search without a reference names the model", ["Farer Oxley GMT Automatic Watch (Limited Edition)", "RADO Golden Horse Automatic 30 Jewels Date Men's Watch"].map((title) => queryForDeal({ brand: title.split(" ")[0], model: "", title })), ["Farer Oxley GMT", "Rado Golden Horse"]);
 const dealer = parseManyWatches(row("Frederique Constant Men's Automatic Black Watch 40MM FC-303NB5B6", "588.32", "0.00", 6, "Dec 10, 2026"));
