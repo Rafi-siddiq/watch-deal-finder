@@ -5,8 +5,7 @@
 - This app and the sibling project `paylisted` (github.com/Rafi-siddiq/paylisted) share ONE Vercel Hobby team, so
   their usage limits are shared. On 2026-12-06 the team passed the monthly ISR Reads limit (1.2M of 1M); 99.5% of the
   reads came from paylisted's ~2,800 crawlable job pages, not from this app.
-- As of 2026-12-18 the site is NOT paused: `/` redirects to `/login` (307), `/api/deals` answers 401 without the PIN,
-  functions run, and pushes to main deploy normally. If it ever returns 402 `DEPLOYMENT_DISABLED`, the team hit a
+- The site has no PIN (removed 2026-12-29 at Rafi's request): `/` and `/api/deals` answer 200 to anyone. Functions run, and pushes to main deploy normally. If it ever returns 402 `DEPLOYMENT_DISABLED`, the team hit a
   Vercel limit again; that lifts at the monthly reset or on a Pro upgrade. Ask Rafi before changing Vercel settings.
 - Upstash (500K commands/month on the free plan, counted per calendar month) is the limit that broke the app in
   December: the "Watch Bot" database hit the cap on 2026-12-17 at ~40K commands/day, so every Redis call fails with

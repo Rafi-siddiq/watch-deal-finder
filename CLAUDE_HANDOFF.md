@@ -5,7 +5,7 @@ Session handoff for future Claude Code / dev sessions. Phase 1 build.
 ## What this is
 A deploy-ready Next.js app that scans Reddit + eBay for underpriced watches,
 scores each listing against hand-curated resale medians, and surfaces flagged
-deals on a PIN-gated dashboard. Surface-only: no buying, no seller contact.
+deals on a dashboard with no sign-in. Surface-only: no buying, no seller contact.
 
 ## Architecture
 
@@ -27,7 +27,7 @@ Vercel Cron (*/20)  ──►  GET /api/cron/scan-deals
                                               storeDeals (capped list)
                                                           │
   Browser ──► GET / (dashboard) ──► GET /api/deals ──► getDeals()
-             (middleware PIN gate on / and /api/deals)
+             (no sign-in; proxy.ts keeps changes same-origin)
 ```
 
 ## Files
@@ -41,13 +41,11 @@ Vercel Cron (*/20)  ──►  GET /api/cron/scan-deals
 | `lib/scoring.ts` | `parsePrice`, `matchModel`, `scoreDeal`, `evaluate` (pure functions) |
 | `lib/redis.ts` | Upstash client, `markSeen` dedup, `storeDeals`/`getDeals` |
 | `lib/watchlist.ts` | Loads + types the JSON config |
-| `lib/auth.ts` | Web Crypto SHA-256 PIN token (works in Edge + Node) |
+| `lib/auth.ts` | String comparison for the connector secret |
 | `pages/api/cron/scan-deals.ts` | Orchestrator — resilient per-source try/catch |
-| `pages/api/deals.ts` | Returns stored deals (PIN-gated) |
-| `pages/api/login.ts` | Verifies PIN, sets cookie |
+| `pages/api/deals.ts` | Returns stored deals |
 | `pages/index.tsx` | Dashboard: sortable deals table, dark theme |
-| `pages/login.tsx` | PIN entry form |
-| `proxy.ts` | PIN gate on `/` and `/api/deals` (Next 16 `proxy` convention, formerly `middleware`) |
+| `proxy.ts` | Only the site's own pages can change data (Next 16 `proxy` convention, formerly `middleware`) |
 | `vercel.json` | Cron registration |
 
 ## Key decisions
@@ -66,8 +64,7 @@ Vercel Cron (*/20)  ──►  GET /api/cron/scan-deals
 - **Dedup** = Redis `SET NX EX 2592000` per `seen:{source}:{id}`; first run
   claims the id, later runs skip it for 30 days.
 - **Deals storage** = a Redis list capped at 200 (`LPUSH` + `LTRIM`), newest first.
-- **PIN gate** stores `SHA-256(pin)` in an httpOnly cookie; middleware recomputes
-  and compares. Light v1 gate, not real auth.
+- **No sign-in** (removed 2026-12-29). "Check now" and AI review are capped per day instead.
 - **Resilience**: each source is independent; `anyOk` → 200, all-fail → 502.
   Redis dedup failures don't drop a deal (surfaced that run instead).
 
@@ -106,7 +103,7 @@ OAuth vars, and switch the base host back to `https://oauth.reddit.com` with a
 
 ## Env vars
 See `.env.example`. Reddit (`REDDIT_USER_AGENT` only), eBay (2, optional/skippable),
-Upstash (2), `DASHBOARD_PIN`, optional `CRON_SECRET`.
+Upstash (2), optional `CRON_SECRET`.
 
 ## Dashboard redesign + filter hardening (2026-08-07)
 - **Scoring filters** (`scoring.ts` + `watchlist.json`): added a fee-aware profit
@@ -130,7 +127,7 @@ Upstash (2), `DASHBOARD_PIN`, optional `CRON_SECRET`.
   Reddit returns 0 regardless).
 - **Deploy:** GitHub push done. Vercel is **not** linked and the CLI here isn't
   authenticated — import the repo at vercel.com and set env vars
-  (`UPSTASH_REDIS_REST_URL/TOKEN`, `EBAY_CLIENT_ID/SECRET`, `DASHBOARD_PIN`) to get
+  (`UPSTASH_REDIS_REST_URL/TOKEN`, `EBAY_CLIENT_ID/SECRET`) to get
   a working URL. Without those the dashboard/login/cron can't function.
 
 ## eBay access — LIVE (2026-08-06)

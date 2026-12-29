@@ -5,7 +5,7 @@ import { VENUES } from "@/lib/comps/venues";
 import type { SavedComp, VenueSales } from "@/lib/comps/types";
 
 /**
- * Sold-price comps, entered by hand (pasted from eBay, Chrono24 or anywhere else). PIN-gated by proxy.ts.
+ * Sold-price comps, entered by hand (pasted from eBay, Chrono24 or anywhere else).
  *   GET                                   -> { comps: Record<key, SavedComp> }
  *   POST { action:"save", key, label, venue, samples:[{price,qty?,soldDate?}] } -> { comp }
  *   POST { action:"saveMany", venue, watches:[{key,label,samples}] } -> { comps }   (adds to what is saved)

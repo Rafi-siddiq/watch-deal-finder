@@ -7,10 +7,9 @@ import type { Deal } from "@/lib/types";
  * GET /api/deals -> { ok, deals, total } (newest-first as stored).
  * Optional ?limit=&offset= paginate the stored set (default: return all, capped
  * per source by getDeals). `total` is the full count before slicing.
- * Protected by middleware (requires the PIN cookie).
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  // The browser may reuse this for a minute (private: never shared, since the PIN cookie gates it),
+  // The browser may reuse this for a minute (not shared, so a fresh scan shows up),
   // so reloads and tab switches do not each hit Redis.
   res.setHeader("Cache-Control", "private, max-age=60");
   try {

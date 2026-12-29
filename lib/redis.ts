@@ -194,6 +194,16 @@ function safeParse<T>(s: string): T | null {
   }
 }
 
+// --- Daily limits (the site has no sign-in, so its buttons are capped) ---
+
+/** Counts one use of a button today (UTC). False once the day's limit is used up. */
+export async function underDailyLimit(name: string, max: number): Promise<boolean> {
+  const key = `limit:${name}:${new Date().toISOString().slice(0, 10)}`;
+  const used = await redis().incr(key);
+  if (used === 1) await redis().expire(key, 2 * 86_400);
+  return used <= max;
+}
+
 // --- Saved sold-price comps (pasted by hand; see lib/comps) ---
 
 const COMPS_KEY = "comps:store"; // hash: field = comp key (reference or model slug) -> SavedComp JSON

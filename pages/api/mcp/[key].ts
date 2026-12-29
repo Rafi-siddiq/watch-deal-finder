@@ -9,7 +9,7 @@ export const config = { maxDuration: 60 };
 /**
  * POST /api/mcp/{MCP_SECRET} — MCP endpoint for a Claude custom connector.
  * The secret lives in the path because Claude's custom connectors take a plain URL.
- * Outside the PIN middleware (see proxy.ts); unknown or missing secret -> 404.
+ * Unknown or missing secret -> 404.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const secret = process.env.MCP_SECRET ?? "";

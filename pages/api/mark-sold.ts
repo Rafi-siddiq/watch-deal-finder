@@ -3,7 +3,7 @@ import { markSold } from "@/lib/redis";
 
 /**
  * POST /api/mark-sold { source, id } -> remove a deal you know sold, for every
- * device, and keep the scanner from re-adding it for 30 days. PIN-gated by proxy.ts.
+ * device, and keep the scanner from re-adding it for 30 days.
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {

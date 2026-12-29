@@ -2,7 +2,7 @@
 
 Surfaces underpriced watch listings from **r/Watchexchange**, **r/watch_swap**, and
 **eBay**, scores each against known resale value, and shows flagged deals on a
-PIN-gated dashboard. **Surface-only** — no auto-buying, no messaging sellers.
+dashboard with no sign-in. **Surface-only** — no auto-buying, no messaging sellers.
 
 - **Cron** (`/api/cron/scan-deals`) pulls new listings, scores, dedups, stores.
 - **Dashboard** (`/`) shows flagged deals, sortable by score or newest.
@@ -52,9 +52,9 @@ npm run dev                  # http://localhost:3000
 2. Copy the **REST** URL + token into `UPSTASH_REDIS_REST_URL` /
    `UPSTASH_REDIS_REST_TOKEN`.
 
-### Dashboard PIN
-Set `DASHBOARD_PIN` to any value. The login form (`/login`) sets a cookie holding
-`SHA-256(pin)`; middleware validates it on `/` and `/api/deals`.
+### Access
+The site has no sign-in, so anyone with the link can open it. Search engines are told to stay out, changes
+must come from the site's own pages, and "Check now" is limited per day (`pages/api/scan.ts`).
 
 ## 3. Run a scan manually
 
