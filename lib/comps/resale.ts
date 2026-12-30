@@ -41,6 +41,15 @@ export function levelOf(d: { compBasis?: string; compCount?: number }, resale: R
   return sameRef && (d.compCount ?? 0) >= MANY_ASKS ? "likely" : "rough";
 }
 
+/**
+ * Where a post the scanner couldn't price belongs now. Once you save a price it leaves "No price yet":
+ * to Flips when it makes money, else to no filter at all (null), where only a search shows it.
+ */
+export function tabForUnpriced(price: number, resale: Resale | null, costs: ResaleCosts): "unpriced" | "flips" | null {
+  if (!resale) return "unpriced";
+  return profitAt(resale.price, price, costs) > 0 ? "flips" : null;
+}
+
 /** Real sales say it clears your profit. These go to the top. */
 export function isProvenFlip(price: number, resale: Resale | null, costs: ResaleCosts): boolean {
   return Boolean(resale?.sold) && profitAt(resale!.price, price, costs) >= costs.profit;

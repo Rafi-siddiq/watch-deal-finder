@@ -5,7 +5,7 @@ import { addSales, compFlags, condense, mergeSales, provenPrice, summarize, typi
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, matchedByName, lookbackDays, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
 import { isChrono24Page, readChrono24 } from "../lib/comps/chrono24.ts";
-import { isProvenFlip, levelOf, resaleFor } from "../lib/comps/resale.ts";
+import { isProvenFlip, levelOf, resaleFor, tabForUnpriced } from "../lib/comps/resale.ts";
 import { nextSearches } from "../lib/comps/next.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
 
@@ -295,6 +295,7 @@ eq("name: a number in the title always wins", byTitle("Longines Hydroconquest 39
 eq("name: marked as matched by name", ["Longines Hydroconquest 39mm Mint", "Longines Hydroconquest 39mm L3.779.4.96.6"].map((title) => matchedByName({ brand: "", model: "", title }, { key: "ref:l3.779.4" })), [true, false]);
 eq("name: the sold search uses the number", queryForDeal({ brand: "Longines", model: "", title: "Longines Hydroconquest 39mm Mint" }), "Longines L3.779.4");
 eq("name: likely, never proven", levelOf({}, { ...resaleAt(sold3)!, byName: true }, undefined), "likely");
+eq("a post without a price moves once you save one", [tabForUnpriced(3000, null, DEFAULT_COSTS), tabForUnpriced(3000, resaleAt(sold3), DEFAULT_COSTS), tabForUnpriced(4500, resaleAt(sold3), DEFAULT_COSTS)], ["unpriced", "flips", null]);
 
 if (fails.length) {
   console.error(fails.join("\n"));

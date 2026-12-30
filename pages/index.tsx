@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
 import type { Deal } from "@/lib/types";
@@ -9,7 +9,7 @@ import DropsPanel from "@/components/DropsPanel";
 import type { SavedComp } from "@/lib/comps/types";
 import { readChrono24, type Chrono24Check } from "@/lib/comps/chrono24";
 import { findComp, matchedByName } from "@/lib/comps/key";
-import { isProvenFlip, levelOf, resaleFor, type Level, type Resale } from "@/lib/comps/resale";
+import { isProvenFlip, levelOf, resaleFor, tabForUnpriced, type Level, type Resale } from "@/lib/comps/resale";
 import { isForSalePaste, onlyNewWatches, parseManyWatches } from "@/lib/comps/parse";
 import { DEFAULT_COSTS, type ResaleCosts } from "@/lib/comps/maxPay";
 import SoldPrices from "@/components/SoldPrices";
@@ -31,16 +31,18 @@ const VIEWS: { key: View; label: string }[] = [
 type Tab = "all" | "flips" | "cheap" | "lowball" | "micro" | "collection" | "unpriced";
 const TABS: { key: Tab; label: string; blurb: string }[] = [
   { key: "all", label: "All", blurb: "Every deal the scanner is tracking on Reddit and eBay." },
-  { key: "flips", label: "Flips", blurb: "Priced well under what others ask. Check sold prices before you message." },
+  { key: "flips", label: "Flips", blurb: "Priced to sell for more than you pay, or well under what others ask. Check sold prices before you message." },
   { key: "cheap", label: "Under $1,500", blurb: "Cheaper watches priced under what others ask, or listed 2+ weeks and open to an offer." },
   { key: "lowball", label: "Lowball", blurb: "Listed 3+ weeks, so the seller may take less. Check sold prices to set your offer." },
   { key: "micro", label: "Microbrands", blurb: "Traska, Kuoe, Lorier, Baltic, Farer and others, 10% or more under similar listings or open to a low offer." },
   { key: "collection", label: "Collection", blurb: "Under 40mm, within your collection budget, and 10% or more below what others ask." },
-  { key: "unpriced", label: "No price yet", blurb: "Reddit posts from the last 4 days under $2,000, from brands you know, with too few listings to compare. Not deals until you check the price." },
+  { key: "unpriced", label: "No price yet", blurb: "Reddit posts from the last 4 days under $2,000, from brands you know, with no sold price saved and too few listings to compare. Once you save a price, the ones that make money move to Flips." },
 ];
 
-function tabOf(d: Deal): Exclude<Tab, "all"> {
-  if (d.kind === "lowball" || d.kind === "micro" || d.kind === "cheap" || d.kind === "collection" || d.kind === "unpriced") return d.kind;
+/** The filter a deal is under, or null when only a search shows it: your sold prices say it loses money. */
+function tabOf(d: Deal, resale: Resale | null, costs: ResaleCosts): Exclude<Tab, "all"> | null {
+  if (d.kind === "unpriced") return tabForUnpriced(d.price, resale, costs);
+  if (d.kind === "lowball" || d.kind === "micro" || d.kind === "cheap" || d.kind === "collection") return d.kind;
   return "flips";
 }
 
@@ -329,23 +331,6 @@ export default function Dashboard() {
   );
   const matches = useMemo(() => found.filter((d) => !cap || d.price <= cap), [found, cap]);
 
-  const counts = useMemo(() => {
-    const c: Record<Tab, number> = { all: 0, flips: 0, cheap: 0, lowball: 0, micro: 0, collection: 0, unpriced: 0 };
-    for (const d of matches) {
-      if (hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip") continue;
-      c[tabOf(d)]++;
-      if (d.kind !== "unpriced") c.all++;
-    }
-    return c;
-  }, [matches, hidden]);
-
-  const inTab = useMemo(() => (tab === "all" ? matches.filter((d) => d.kind !== "unpriced" || q !== "") : matches.filter((d) => tabOf(d) === tab)), [matches, tab, q]);
-  // Tucked away: deals you hid, and deals Claude reviewed as "skip".
-  const isTucked = (d: Deal) => hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip";
-  /** Deals this filter would show at any price. */
-  const overCap = found.length === matches.length ? 0 : found.filter((d) => d.price > cap && !isTucked(d) && (tab === "all" ? d.kind !== "unpriced" : tabOf(d) === tab)).length;
-  const hiddenInTab = inTab.filter((d) => hidden.has(`${d.source}:${d.id}`)).length;
-  const skippedInTab = inTab.filter((d) => d.ai?.verdict === "skip" && !hidden.has(`${d.source}:${d.id}`)).length;
   /** What is known about each deal's price, worked out once per load or save. */
   const priced = useMemo(
     () =>
@@ -360,6 +345,30 @@ export default function Dashboard() {
       ),
     [deals, comps, checks, costs]
   );
+  const tabFor = useCallback((d: Deal) => tabOf(d, priced.get(`${d.source}:${d.id}`)?.resale ?? null, costs), [priced, costs]);
+
+  const counts = useMemo(() => {
+    const c: Record<Tab, number> = { all: 0, flips: 0, cheap: 0, lowball: 0, micro: 0, collection: 0, unpriced: 0 };
+    for (const d of matches) {
+      if (hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip") continue;
+      const t = tabFor(d);
+      if (!t) continue;
+      c[t]++;
+      if (t !== "unpriced") c.all++;
+    }
+    return c;
+  }, [matches, hidden, tabFor]);
+
+  const inTab = useMemo(() => {
+    const listed = (d: Deal) => { const t = tabFor(d); return t !== null && t !== "unpriced"; };
+    return matches.filter((d) => (tab === "all" ? q !== "" || listed(d) : tabFor(d) === tab));
+  }, [matches, tab, q, tabFor]);
+  // Tucked away: deals you hid, and deals Claude reviewed as "skip".
+  const isTucked = (d: Deal) => hidden.has(`${d.source}:${d.id}`) || d.ai?.verdict === "skip";
+  /** Deals this filter would show at any price. */
+  const overCap = found.length === matches.length ? 0 : found.filter((d) => d.price > cap && !isTucked(d) && (tab === "all" ? ![null, "unpriced"].includes(tabFor(d)) : tabFor(d) === tab)).length;
+  const hiddenInTab = inTab.filter((d) => hidden.has(`${d.source}:${d.id}`)).length;
+  const skippedInTab = inTab.filter((d) => d.ai?.verdict === "skip" && !hidden.has(`${d.source}:${d.id}`)).length;
   const openPrice = priced.get(openKey);
   const rows = useMemo(
     () => {
@@ -527,7 +536,7 @@ export default function Dashboard() {
               </div>
               {tab !== "all" && <p className="mt-3 text-[14px] text-muted">{activeTab.blurb}</p>}
               {tab !== "unpriced" && <p className="mt-3 text-[13px] text-muted">
-                <span className="font-medium text-success">Proven</span>: sales you saved from 3+ listings. <span className="font-medium text-foreground">Likely</span>: 8+ asking prices for that reference, or your Chrono24 check. <span className="font-medium text-foreground">Rough</span>: check before buying. Proven flips come first.
+                <span className="font-medium text-success">Proven</span>: sales you saved from 3+ listings. <span className="font-medium text-foreground">Likely</span>: 8+ asking prices for that reference, your Chrono24 check, or sales matched by model name. <span className="font-medium text-foreground">Rough</span>: check before buying. Proven flips come first.
               </p>}
 
               <div className="mt-6">
