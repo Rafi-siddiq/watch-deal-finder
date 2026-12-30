@@ -1,6 +1,6 @@
 import { ARCHIVE_GIVE_UP, fetchPostInfo, type PostItem } from "./postItems";
 import { Redis } from "@upstash/redis";
-import { brandIn, findComp, rawRefs, refTokens } from "./comps/key";
+import { brandIn, findComp, matchedByName, rawRefs, refTokens } from "./comps/key";
 import { provenPrice, upgradeComp } from "./comps/stats";
 import type { SavedComp } from "./comps/types";
 import { compsLoadAll } from "./redis";
@@ -642,8 +642,8 @@ function ebayCaseMm(det: EbayItemDetails | null): number | undefined {
 type Comp = { ask: number; resale: number; basis: string; compCount: number; byName: boolean };
 
 /** Your saved sales first, then other asks for the reference, then (when allowed) the same model by name, then the model table. Vintage comps get a haircut. */
-export async function compOf(title: string, seller: string, allowName: boolean): Promise<Comp | null> {
-  const c = await rawCompOf(title, seller, allowName);
+export async function compOf(title: string, seller: string, allowName: boolean, price?: number): Promise<Comp | null> {
+  const c = await rawCompOf(title, seller, allowName, price);
   if (!c || !VINTAGE.test(title) || c.basis.startsWith("your saved sales")) return c;
   const cut = (v: number) => Math.round(v * VINTAGE_HAIRCUT);
   return { ...c, ask: cut(c.ask), resale: cut(c.resale), basis: `${c.basis}, vintage −${Math.round((1 - VINTAGE_HAIRCUT) * 100)}%` };
@@ -664,17 +664,18 @@ function savedComps(): Promise<Record<string, SavedComp>> {
 }
 
 /** Real sales beat asking prices, once there are a few of them. */
-async function soldCompOf(title: string): Promise<Comp | null> {
-  const c = findComp({ brand: "", model: "", title }, await savedComps());
+async function soldCompOf(title: string, price?: number): Promise<Comp | null> {
+  const d = { brand: "", model: "", title, price };
+  const c = findComp(d, await savedComps());
   if (!c?.key.startsWith("ref:")) return null;
   const sold = provenPrice(upgradeComp(c), "chrono24");
   if (!sold) return null;
   const { median, n } = sold;
-  return { ask: median, resale: median, basis: `your saved sales: sells ~$${median} (median of ${n} sold)`, compCount: n, byName: false };
+  return { ask: median, resale: median, basis: `your saved sales: sells ~$${median} (median of ${n} sold)${matchedByName(d, c) ? ", matched by name" : ""}`, compCount: n, byName: false };
 }
 
-async function rawCompOf(title: string, seller: string, allowName: boolean): Promise<Comp | null> {
-  const sold = await soldCompOf(title);
+async function rawCompOf(title: string, seller: string, allowName: boolean, price?: number): Promise<Comp | null> {
+  const sold = await soldCompOf(title, price);
   if (sold) return sold;
   const ref = refOf(title) ?? refTokens(title)[0]?.toUpperCase();
   if (ref) {
@@ -967,7 +968,7 @@ export async function scanWatchRecon(opts: ScanOptions): Promise<ScanResult> {
     evaluated++;
     judged.push(dealId);
     const allowName = MICRO.test(l.title) || l.price <= opts.collectionMax; // any brand up to the collection budget gets comps from the same model
-    const comp = await compOf(l.title, l.user, allowName);
+    const comp = await compOf(l.title, l.user, allowName, l.price);
     await redis().set(evalKey, 1, { ex: 12 * 3600 });
     if (!comp) {
       if (worthPricing(l, opts)) deals.push(unpricedDeal(l, dealId));
@@ -1071,7 +1072,7 @@ export async function scanEbay(listings: RawListing[], opts: ScanOptions): Promi
     const price = l.price ?? 0;
     const seller = l.sellerName ?? "";
     const allowName = MICRO.test(l.title) || price <= opts.collectionMax; // any brand up to the collection budget gets comps from the same model
-    const comp = await compOf(l.title, seller, allowName);
+    const comp = await compOf(l.title, seller, allowName, price);
     if (!comp) return null;
     const total = price + (l.shippingCost ?? 0);
     if (total < 0.3 * comp.ask) return null;

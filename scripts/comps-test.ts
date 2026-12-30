@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, parseSoldPaste } from "../lib/comps/parse.ts";
 import { addSales, compFlags, condense, mergeSales, provenPrice, summarize, typicalPrice } from "../lib/comps/stats.ts";
 import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
-import { findComp, keyFromQuery, lookbackDays, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
+import { findComp, keyFromQuery, matchedByName, lookbackDays, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
 import { isChrono24Page, readChrono24 } from "../lib/comps/chrono24.ts";
 import { isProvenFlip, levelOf, resaleFor } from "../lib/comps/resale.ts";
 import { nextSearches } from "../lib/comps/next.ts";
@@ -283,6 +283,18 @@ eq("levels", [
   asksLevel("same model: sells ~$300", 20), asksLevel("your saved sales: sells ~$4583", 2), levelOf({}, null, undefined),
 ], ["proven", "likely", "likely", "rough", "rough", "rough", "rough"]);
 eq("proven flips need real sales and your profit", [isProvenFlip(3000, resaleAt(sold3), DEFAULT_COSTS), isProvenFlip(3800, resaleAt(sold3), DEFAULT_COSTS), isProvenFlip(3000, resaleAt(undefined), DEFAULT_COSTS)], [true, false, false]);
+
+// Posts with no model number, matched by name. Titles are real ones.
+const hydro = { "ref:l3.779.4": { key: "ref:l3.779.4", label: "Longines L3.779.4", median: 2288 } as SavedComp, "ref:79030n": { key: "ref:79030n", label: "Tudor 79030N", median: 3384 } as SavedComp, "ref:l3.830.4": { key: "ref:l3.830.4", label: "Longines L3.830.4", median: 1300 } as SavedComp };
+const byTitle = (title: string, price: number) => findComp({ brand: "", model: "", title, price }, hydro)?.key;
+eq("name: one watch", [byTitle("Longines Hydroconquest 39mm Mint", 1850), byTitle("Longines HydroConquest 39mm Green $1,900 firm", 1900), byTitle("Tudor Black Bay 58 39mm", 2650), byTitle("Longines Conquest, 41mm black dial", 1000)], ["ref:l3.779.4", "ref:l3.779.4", "ref:79030n", "ref:l3.830.4"]);
+eq("name: straps, typos and older models are too cheap", [byTitle("Tudor Black Bay 58 Rubber New 11/2026, $4200", 200), byTitle("[WTS] Longines Hydroconquest 39mm/20mm Mesh bracelet", 300), byTitle("[USA] Longines HydroConquest 39mm $750", 750)], [undefined, undefined, undefined]);
+eq("name: other versions", [byTitle("Tudor BB 58 Coke Brand New Full set 2026", 4900), byTitle("Tudor Black Bay 58 Burgundy", 3900), byTitle("Longines Hydroconquest Commonwealth Games, 39mm", 2800), byTitle("Longines Conquest VHP 41mm", 1000), byTitle("Longines Hydroconquest 41mm", 1000)], [undefined, undefined, undefined, undefined, undefined]);
+eq("name: several watches, or a copy", [byTitle("Tudor Black Bay 58 2026 & Longines Hydroconquest 39mm Black", 3000), byTitle("Longines Hydroconquest 39mm & Conquest 41mm", 2000), byTitle("San Martin Tudor Black Bay 58 homage", 2900), byTitle("discontinued BNIB 39mm FC Highlife and Longines 36mm Hydroconquest", 1890)], [undefined, undefined, undefined, undefined]);
+eq("name: a number in the title always wins", byTitle("Longines Hydroconquest 39mm Blue Dial L3.641.4.96.6", 1950), undefined);
+eq("name: marked as matched by name", ["Longines Hydroconquest 39mm Mint", "Longines Hydroconquest 39mm L3.779.4.96.6"].map((title) => matchedByName({ brand: "", model: "", title }, { key: "ref:l3.779.4" })), [true, false]);
+eq("name: the sold search uses the number", queryForDeal({ brand: "Longines", model: "", title: "Longines Hydroconquest 39mm Mint" }), "Longines L3.779.4");
+eq("name: likely, never proven", levelOf({}, { ...resaleAt(sold3)!, byName: true }, undefined), "likely");
 
 if (fails.length) {
   console.error(fails.join("\n"));

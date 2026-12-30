@@ -12,6 +12,8 @@ export interface Resale {
   capped: boolean;
   /** The price comes from sales that are missing the cheap ones, so it may be too high. */
   mayBeHigh?: boolean;
+  /** The watch was matched by its model name, since the title gives no number. */
+  byName?: boolean;
 }
 
 /** What a watch should resell for: real sales, but never more than the cheapest US ask on Chrono24. */
@@ -33,7 +35,7 @@ const MANY_US_ASKS = 3;
 
 /** How far to trust a deal's price: real sales, many asks for the same reference, or a rough guess. */
 export function levelOf(d: { compBasis?: string; compCount?: number }, resale: Resale | null, check: Chrono24Check | undefined, now = Date.now()): Level {
-  if (resale?.sold) return resale.mayBeHigh ? "likely" : "proven";
+  if (resale?.sold) return resale.mayBeHigh || resale.byName ? "likely" : "proven";
   if (check && checkIsFresh(check, now) && check.usN >= MANY_US_ASKS) return "likely";
   const sameRef = Boolean(d.compBasis) && !/^(?:same model|similar listings|model table|your saved)/.test(d.compBasis!);
   return sameRef && (d.compCount ?? 0) >= MANY_ASKS ? "likely" : "rough";

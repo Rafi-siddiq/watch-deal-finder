@@ -240,6 +240,9 @@ export default function DealPanel({
                 </>
               )}
             </p>
+            {resale?.byName && (
+              <p className="mt-2 text-[14px] text-warning">The post gives no model number, so this was matched by name. Ask the seller to confirm it&apos;s a {(comp ?? check)?.label}.</p>
+            )}
             {check && (
               <p className="mt-2 text-[14px] text-muted">
                 {!checkFresh ? (

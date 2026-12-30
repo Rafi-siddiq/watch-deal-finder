@@ -1,4 +1,5 @@
 import type { SavedComp } from "./types";
+import { refByName } from "./names.ts";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "");
 
@@ -126,6 +127,24 @@ export interface CompDealInfo {
   model: string;
   title: string;
   refNumber?: string;
+  /** The asking price. Lets a match by name rule out straps, bracelets and older models. */
+  price?: number;
+}
+
+/** Under this share of what the watch sells for, a post matched by name is a strap, a typo or an older model. */
+const NAME_MIN_PRICE = 0.6;
+
+/** The reference a deal's model name stands for, when its title gives no number and names one watch. */
+function namedRef(d: CompDealInfo): string | undefined {
+  const text = `${d.brand} ${d.title}`;
+  const brands = brandsIn(text);
+  return brands.length === 1 && !refFromText(text) ? refByName(d.title, brands[0]) : undefined;
+}
+
+/** True when a deal's saved price was found by its model name, not by a number in the title. */
+export function matchedByName(d: CompDealInfo, c: Pick<SavedComp, "key">): boolean {
+  const ref = namedRef(d);
+  return Boolean(ref) && c.key === `ref:${slug(ref!)}`;
 }
 
 /** Words that describe any watch, so they don't help find this one. */
@@ -144,18 +163,22 @@ export function queryForDeal(d: CompDealInfo): string {
   // The scanner sometimes keeps only the start of a reference (L3.782), so the title's comes first.
   // Longines sellers mostly write the short number, and it finds the long one too.
   const raw = rawRefs(text)[0];
-  const ref = (raw?.startsWith("l") ? sameWatch(raw) : raw ?? modelNumber(text))?.toUpperCase() ?? d.refNumber;
+  const ref = (raw?.startsWith("l") ? sameWatch(raw) : raw ?? modelNumber(text))?.toUpperCase() ?? d.refNumber ?? namedRef(d)?.toUpperCase();
   const brand = brandIn(text) ?? d.brand;
   return `${brand} ${ref ?? (d.model || modelFromTitle(d.title, brand))}`.trim();
 }
 
-/** The saved comp for a deal: by its own key, else any saved reference that appears in its title. */
-export function findComp<T extends Pick<SavedComp, "key" | "label">>(d: CompDealInfo, comps: Record<string, T>): T | undefined {
+/** The saved comp for a deal: by its own key, else any saved reference in its title, else the one watch its name can mean. */
+export function findComp<T extends Pick<SavedComp, "key" | "label"> & { median?: number; usLow?: number }>(d: CompDealInfo, comps: Record<string, T>): T | undefined {
   // Reference numbers repeat across brands (Rolex 15210, Audemars Piguet 15210).
   const brand = brandIn(`${d.brand} ${d.title}`);
   const sameBrand = (c: T) => !brand || (brandIn(c.label) ?? brand) === brand;
   const direct = comps[keyFromQuery(queryForDeal(d))];
-  if (direct && sameBrand(direct)) return direct;
+  if (direct && sameBrand(direct)) {
+    const sells = direct.median ?? direct.usLow;
+    const tooCheap = d.price && sells && d.price < NAME_MIN_PRICE * sells && matchedByName(d, direct);
+    return tooCheap ? undefined : direct;
+  }
   for (const ref of refTokens(`${d.brand} ${d.title}`)) {
     const c = comps[`ref:${slug(ref)}`];
     if (c && sameBrand(c)) return c;
@@ -184,6 +207,12 @@ const BRAND_WORDS = BRANDS.map((b) => [b, plain(b)] as const);
 export function brandIn(text: string): string | undefined {
   const t = plain(text);
   return BRAND_WORDS.find(([, w]) => t.includes(w))?.[0];
+}
+
+/** Every brand named in a title: a "Tudor and Longines" post is not one watch. */
+function brandsIn(text: string): string[] {
+  const t = plain(text);
+  return BRAND_WORDS.filter(([, w]) => t.includes(w)).map(([b]) => b);
 }
 
 const enc = (q: string) => encodeURIComponent(q.trim()).replace(/%20/g, "+");

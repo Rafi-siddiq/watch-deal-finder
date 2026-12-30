@@ -8,7 +8,7 @@ import DealPanel from "@/components/DealPanel";
 import DropsPanel from "@/components/DropsPanel";
 import type { SavedComp } from "@/lib/comps/types";
 import { readChrono24, type Chrono24Check } from "@/lib/comps/chrono24";
-import { findComp } from "@/lib/comps/key";
+import { findComp, matchedByName } from "@/lib/comps/key";
 import { isProvenFlip, levelOf, resaleFor, type Level, type Resale } from "@/lib/comps/resale";
 import { isForSalePaste, onlyNewWatches, parseManyWatches } from "@/lib/comps/parse";
 import { DEFAULT_COSTS, type ResaleCosts } from "@/lib/comps/maxPay";
@@ -353,7 +353,8 @@ export default function Dashboard() {
         deals.map((d): [string, { comp?: SavedComp; check?: Chrono24Check; resale: Resale | null; level: Level; top: boolean }] => {
           const comp = findComp(d, comps);
           const check = findComp(d, checks);
-          const resale = resaleFor(comp, check, costs);
+          const found = resaleFor(comp, check, costs);
+          const resale = found && matchedByName(d, (comp ?? check)!) ? { ...found, byName: true } : found;
           return [`${d.source}:${d.id}`, { comp, check, resale, level: levelOf(d, resale, check), top: isProvenFlip(d.price, resale, costs) }];
         })
       ),
