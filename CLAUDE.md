@@ -12,7 +12,7 @@
   `ERR max requests limit exceeded` until the 2027-01-01 reset or a pay-as-you-go upgrade. Commits `bf75366` and
   `542a008` cut the scan loop to every 2h (full sweep every 48h) to stay under the cap.
   Check the database's Usage tab in the Upstash console before scanning more often.
-- eBay phone alerts (`ebay-alerts` workflow, `lib/alerts.ts`, `lib/push.ts`) look every 2 minutes but keep their state in memory:
+- Phone alerts for eBay and Reddit (`ebay-alerts` workflow, `lib/alerts.ts`, `lib/push.ts`) look every 2-5 minutes but keep their state in memory:
   about 500 Upstash commands a month. Keep it that way: never read or write Redis per listing or per look.
 - Fix for the cause lives in paylisted branch `cut-isr-reads` (AI crawlers blocked in robots.ts, sitemap trimmed to
   the newest 300 jobs). Check whether it has merged before assuming usage is fixed.

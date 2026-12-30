@@ -69,7 +69,7 @@ export default function PhoneAlerts() {
   return (
     <section aria-label="Alerts" className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-4 text-[14px]">
       <p className="min-w-0 flex-1 basis-56">
-        {state === "on" ? "Alerts are on for this device." : state === "blocked" ? "Alerts are blocked. Allow notifications for this site in your browser settings, then reload." : "Get an alert when a watch hits eBay far under what it sells for."}
+        {state === "on" ? "Alerts are on for this device." : state === "blocked" ? "Alerts are blocked. Allow notifications for this site in your browser settings, then reload." : "Get an alert when a watch on eBay or Reddit is listed far under what it sells for."}
         {note && <span role="status" className="block text-muted">{note}</span>}
       </p>
       {state === "off" && <button onClick={turnOn} disabled={busy} className={btn.primary}>{busy ? "Turning on…" : "Turn on alerts"}</button>}

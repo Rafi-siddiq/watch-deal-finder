@@ -1,5 +1,5 @@
-# Phone alerts for eBay watches listed far under what they really sell for (scripts/ebay-alerts.ts).
-# Looks every 2 minutes for ~5.5h, then starts its own replacement; the schedule only restarts it if it ever stops.
+# Phone alerts for eBay and Reddit watches listed far under what they really sell for (scripts/ebay-alerts.ts).
+# Looks at eBay every 2 minutes and Reddit every 5 for ~5.5h, then starts its own replacement; the schedule only restarts it if it ever stops.
 # Separate from scan-deals so neither can break the other. Alerts go to every
 # device that tapped "Turn on alerts" on the site (lib/push.ts).
 name: ebay-alerts

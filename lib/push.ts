@@ -22,6 +22,8 @@ export interface Notice {
   title: string;
   message: string;
   url: string;
+  /** Adds a "Check seller" button that opens this. */
+  check?: string;
 }
 interface Keys {
   publicKey: string;

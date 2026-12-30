@@ -73,7 +73,7 @@ function isSmall(title: string): boolean {
 // Accessory-only / parts / non-sale posts. A title that merely mentions "extra links" or a
 // strap that comes with the watch is fine; one that starts with the accessory is not.
 const NOT_WATCH = /^\W*(?:\[[^\]]*\]\s*)*(?:oem\s+|original\s+|genuine\s+)?(?:strap|bracelet|band|end ?links?|clasp|buckle|deployant|bezel insert)\b|\b(?:strap|bracelet|band|box|dial|movement|parts|links?) only\b|\b(?:straps?|bracelets?|bands?)\s+(?:for|fits?)\b|\b(?:strap|bracelet|band)\s*[-–]?\s*\d{2}\s?mm\b|\bbader\b|strapcode|\bbx\d{3}\b|\bwatch strap\b|\bsilencer\b|\breplacement\b|\bfor parts\b|\blot of\b|\bwtb\b|^\W*\[wtt\](?!.*\bwts\b)|\bseiko mod\b|^\W*(?:\[[^\]]*\]\s*)*mod\b|\bmodded\b|aftermarket|a-m dial|redial|homage/i;
-const ACCOUNT_BLOCKLIST = /^(Motor-Special6097|Consistent-Sir629|Evening-Quit-6836|Rosspring|Kwinka000|Local_Abrocoma_749|otf_santos|Legitimate_Box_7803|StatisticianDry2101|deFischer94|Holden-DHLuxuryTime)$/i;
+export const ACCOUNT_BLOCKLIST = /^(Motor-Special6097|Consistent-Sir629|Evening-Quit-6836|Rosspring|Kwinka000|Local_Abrocoma_749|otf_santos|Legitimate_Box_7803|StatisticianDry2101|deFischer94|Holden-DHLuxuryTime)$/i;
 
 /**
  * Vintage asks on r/WE run well above what these actually sell for (a 1971 Constellation
@@ -266,6 +266,16 @@ async function readPage(params: Record<string, string | number>, sources: string
 
 async function get(params: Record<string, string | number>, sources: string[] = []): Promise<WrListing[]> {
   return (await getPage(params, sources)).items;
+}
+
+/**
+ * The 50 newest Reddit posts, about 4 hours of them, from WatchRecon's front page. One request and no
+ * search options: its robots.txt asks bots to leave those alone, and this gets read often.
+ */
+export async function newestReddit(): Promise<WrListing[]> {
+  const res = await fetch(BASE, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`WatchRecon HTTP ${res.status}`);
+  return parse(await res.text());
 }
 
 /** Live keyword search of r/WE + r/watch_swap via WatchRecon (newest first), straps/parts/WTB dropped. days 0 = all time. */
