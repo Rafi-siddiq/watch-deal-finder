@@ -67,14 +67,16 @@ export interface AlertDeps {
 }
 
 /** One look at the newest listings. `seen` lives in memory for the whole job, so repeats cost nothing. */
-export async function alertPass(comps: Record<string, SavedComp>, seen: Set<string>, deps: AlertDeps): Promise<{ fresh: number; sent: number; full: boolean }> {
+export async function alertPass(comps: Record<string, SavedComp>, seen: Set<string>, deps: AlertDeps): Promise<{ fresh: number; priced: number; sent: number; full: boolean }> {
   const now = (deps.now ?? Date.now)();
   const listings = await deps.newest();
   const fresh = listings.filter((l) => !seen.has(l.id));
   // Nothing overlaps the last look: more was listed than one page holds, so some were missed.
   const full = seen.size > 0 && fresh.length > 0 && fresh.length === listings.length;
   let sent = 0;
+  let priced = 0;
   for (const l of fresh) {
+    if (findComp({ brand: "", model: "", title: l.title, price: l.price }, comps)) priced++;
     const alert = now - l.createdAt <= FRESH_MS ? crazyDeal(l, comps) : null;
     if (alert) {
       const [live, det] = await Promise.all([deps.available(l.id), deps.details(l.id)]);
@@ -86,5 +88,5 @@ export async function alertPass(comps: Record<string, SavedComp>, seen: Set<stri
     // Only now: if sending failed, the next look tries this one again.
     seen.add(l.id);
   }
-  return { fresh: fresh.length, sent, full };
+  return { fresh: fresh.length, priced, sent, full };
 }

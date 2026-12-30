@@ -45,6 +45,7 @@ async function main() {
   let comps: Record<string, SavedComp> = {};
   let pricesAt = 0;
   let total = 0;
+  let looks = 0;
   for (;;) {
     let wait = EVERY_MS;
     try {
@@ -56,7 +57,9 @@ async function main() {
       }
       const r = await alertPass(comps, seen, { newest: () => newestEbay(MIN_PRICE, MAX_PRICE), available: ebayItemAvailable, details: ebayItemDetails, claim, send });
       total += r.sent;
-      if (r.sent || r.full) console.log(new Date().toISOString(), JSON.stringify(r));
+      // The first few looks and then one an hour, so a quiet log still shows it works.
+      if (r.sent || r.full || looks < 3 || looks % 30 === 0) console.log(new Date().toISOString(), JSON.stringify(r));
+      looks++;
       if (total >= MAX_ALERTS) {
         console.log("too many alerts for one run, stopping: a saved price is probably wrong");
         break;
