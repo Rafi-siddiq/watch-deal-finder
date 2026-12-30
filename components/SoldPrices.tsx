@@ -52,7 +52,8 @@ export default function SoldPrices({
   onBack: () => void;
 }) {
   const [query, setQuery] = useState(deal ? queryForDeal(deal) : "");
-  const [many, setMany] = useState(false);
+  const [mode, setMode] = useState<"next" | "one" | "many">(deal ? "one" : "next");
+  const many = mode !== "one";
   const [text, setText] = useState("");
   const [venue, setVenue] = useState<Venue>("ebay");
   const [rows, setRows] = useState<Candidate[]>([]);
@@ -87,7 +88,7 @@ export default function SoldPrices({
   }
 
   function open(c: SavedComp) {
-    setMany(false);
+    setMode("one");
     setQuery(c.label);
     read("");
     window.scrollTo({ top: 0 });
@@ -136,9 +137,8 @@ export default function SoldPrices({
 
         <div>
           <h2 className="mb-5 text-[26px] font-semibold leading-tight tracking-tight">Sold prices</h2>
-          <div role="group" aria-label="How many watches" className="mb-6 flex gap-2">
-            <button type="button" onClick={() => setMany(false)} aria-pressed={!many} className={pill(!many)}>One watch</button>
-            <button type="button" onClick={() => setMany(true)} aria-pressed={many} className={pill(many)}>Many at once</button>
+          <div role="group" aria-label="Add sold prices" className="mb-6 flex flex-wrap gap-2">
+            {MODES.map((m) => <button key={m.id} type="button" onClick={() => setMode(m.id)} aria-pressed={mode === m.id} className={pill(mode === m.id)}>{m.label}</button>)}
           </div>
           {!many && (
             <>
@@ -156,7 +156,7 @@ export default function SoldPrices({
             </>
           )}
 
-          <fieldset className="mt-6">
+          {mode !== "next" && <fieldset className="mt-6">
             <legend className="text-[15px] font-semibold">Where did they sell?</legend>
             <div className="mt-2 flex flex-wrap gap-2">
               {VENUES.map((v) => (
@@ -171,15 +171,16 @@ export default function SoldPrices({
                 </button>
               ))}
             </div>
-          </fieldset>
+          </fieldset>}
 
           {many ? (
             <ManyPrices
-              venue={venue}
+              guided={mode === "next"}
+              venue={mode === "next" ? "ebay" : venue}
               deals={deals}
               comps={comps}
               onSave={async (watches) => {
-                const saved = Object.values((await post({ action: "saveMany", venue, watches })).comps as Record<string, SavedComp>);
+                const saved = Object.values((await post({ action: "saveMany", venue: mode === "next" ? "ebay" : venue, watches })).comps as Record<string, SavedComp>);
                 onSaved(saved);
                 return saved.length;
               }}
@@ -261,6 +262,13 @@ export default function SoldPrices({
     </div>
   );
 }
+
+/** Ways to add sold prices. "What to search" leads: it says which ones are worth the time. */
+const MODES = [
+  { id: "next", label: "What to search" },
+  { id: "one", label: "One watch" },
+  { id: "many", label: "Many at once" },
+] as const;
 
 const HOW_TO: Record<Venue, string> = {
   ebay: "On the eBay page, select everything (Ctrl+A), copy it (Ctrl+C), and paste it here. You can also type prices, like 1400, 1350, 1450.",

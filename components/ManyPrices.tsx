@@ -5,7 +5,7 @@ import { brandIn, researchUrl } from "@/lib/comps/key";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, type WatchGroup } from "@/lib/comps/parse";
 import { summarize } from "@/lib/comps/stats";
 import { fmtMoney } from "@/components/dealUtils";
-import { hasSoldPrice, nextSearches, type NextSearch } from "@/lib/comps/next";
+import { hasSoldPrice, nextSearches, refreshSearches, type NextSearch } from "@/lib/comps/next";
 import CheckNext from "@/components/CheckNext";
 import CopyBack from "@/components/CopyBack";
 import { btn, field, LinkOut } from "@/components/ui";
@@ -32,8 +32,11 @@ function lookedUp(): Record<string, number> {
   }
 }
 
-/** Save sold prices for many watches from one paste, sorted by the reference number in each title. */
-export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Venue; deals: Deal[]; comps: Record<string, SavedComp>; onSave: (watches: { key: string; label: string; samples: unknown[] }[]) => Promise<number> }) {
+/**
+ * Save sold prices for many watches from one paste, sorted by the reference number in each title.
+ * `guided` is the "What to search" view: it lists the eBay searches worth doing instead of brands to browse.
+ */
+export default function ManyPrices({ guided, venue, deals, comps, onSave }: { guided: boolean; venue: Venue; deals: Deal[]; comps: Record<string, SavedComp>; onSave: (watches: { key: string; label: string; samples: unknown[] }[]) => Promise<number> }) {
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [groups, setGroups] = useState<WatchGroup[]>([]);
@@ -47,7 +50,13 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
   const [skipped, setSkipped] = useState(lookedUp);
   /** The suggested search that was opened, so its watches can be ticked off. */
   const [opened, setOpened] = useState<NextSearch | null>(null);
-  const searches = useMemo(() => nextSearches(deals, comps, new Set(Object.keys(skipped))), [deals, comps, skipped]);
+  const missing = useMemo(() => nextSearches(deals, comps, new Set(Object.keys(skipped))), [deals, comps, skipped]);
+  // Watches in the first list aren't repeated in the second.
+  const refresh = useMemo(() => refreshSearches(deals, comps, new Set([...Object.keys(skipped), ...missing.flatMap((s) => s.watches.map((w) => w.key))])), [deals, comps, skipped, missing]);
+  const openSearch = (s: NextSearch) => {
+    setOpened(s);
+    page.start(s.watches.length === 1 ? s.watches[0].label : `${s.watches.length} watches`);
+  };
 
   function done(s: NextSearch) {
     const next = { ...skipped, ...Object.fromEntries(s.watches.map((w) => [w.key, Date.now()])) };
@@ -120,11 +129,22 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
 
   return (
     <>
-      {venue === "ebay" && (
+      {guided && (
         <>
-        <CheckNext searches={searches} opened={opened?.query ?? ""} onOpen={(s) => { setOpened(s); page.start(s.watches.length === 1 ? s.watches[0].label : `${s.watches.length} watches`); }} onSkip={(s) => done(s)} />
+          <CopyBack page={page} className="mb-6" />
+          {missing.length + refresh.length > 0 ? (
+            <div>
+              <CheckNext id="search-missing" title="No sold price yet" note="On your deal list under $2,000. Save these and their profit shows up." searches={missing} opened={opened?.query ?? ""} onOpen={openSearch} onSkip={done} />
+              <CheckNext id="search-refresh" title="Prices to check again" note="On your deal list, but the saved price is thin, old, or missing cheap sales." searches={refresh} opened={opened?.query ?? ""} onOpen={openSearch} onSkip={done} />
+            </div>
+          ) : (
+            <p className="text-[14px] text-muted">{deals.length ? "Nothing to search right now. Every watch on your deal list has a good sold price, or you looked it up in the last two weeks." : "Loading your deals…"}</p>
+          )}
+        </>
+      )}
+      {!guided && venue === "ebay" && (
         <div className="mt-6">
-          <h3 className="text-[15px] font-semibold">{searches.length ? "Or open a brand" : "Open eBay research"}</h3>
+          <h3 className="text-[15px] font-semibold">Open eBay research</h3>
           <div className="mt-2 flex flex-wrap gap-2">
             {brands.map((b) => <LinkOut key={b} href={researchUrl(b, 180)} onClick={() => { setOpened(null); page.start(b); }}>{b}</LinkOut>)}
           </div>
@@ -134,7 +154,6 @@ export default function ManyPrices({ venue, deals, comps, onSave }: { venue: Ven
           </div>
           <CopyBack page={page} className="mt-4" />
         </div>
-        </>
       )}
 
       <label htmlFor="many-paste" className="mt-6 block text-[15px] font-semibold">Paste the results</label>
