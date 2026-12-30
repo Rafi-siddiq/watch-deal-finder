@@ -4,7 +4,7 @@ import { notAWatch } from "./comps/parse";
 import { MIN_SALES, missingCheapSales, provenPrice } from "./comps/stats";
 import type { SavedComp } from "./comps/types";
 import type { EbayItemDetails } from "./ebay";
-import { mayHaveDropped, priceDrop, type Past } from "./pricedrop";
+import { mayHaveDropped, priceDrop, sellerId, type Past } from "./pricedrop";
 import type { RawListing } from "./types";
 import { ACCOUNT_BLOCKLIST, ebayDefect, excludedListing, parseWhen, type WrListing } from "./watchrecon";
 
@@ -76,7 +76,35 @@ export function redditDeal(p: WrListing, comps: Record<string, SavedComp>): Aler
   return s && {
     id: `reddit:${p.user.toLowerCase()}:${s.key}:${p.price}`,
     title: `Reddit, ${s.title}`,
-    message: [...s.lines, s.share < SCAM_SHARE && "This cheap is also how scams look, so check the seller hard.", "Check the seller on the scam list, and pay with PayPal Goods & Services."].filter(Boolean).join("\n"),
+    message: [...s.lines, s.share < SCAM_SHARE && "This cheap is also how scams look, so check the seller hard.", PAY_SAFELY].filter(Boolean).join("\n"),
+    url: p.url,
+    check: uslPage(p.user),
+  };
+}
+
+const PAY_SAFELY = "Check the seller on the scam list, and pay with PayPal Goods & Services.";
+
+/** What the saved sold prices say about a post: profit at the usual price, and the words for it when they are solid enough to promise one. */
+function resale(p: WrListing, comps: Record<string, SavedComp>): { profit: number | null; lines: string[] } {
+  const info = { brand: "", model: "", title: p.title, price: p.price };
+  const comp = p.price && !notAWatch(p.title) ? findComp(info, comps) : null;
+  const sold = comp && provenPrice(comp, DEFAULT_COSTS.sellOn);
+  if (!comp || !sold) return { profit: null, lines: [] };
+  const profit = profitAt(sold.median, p.price, DEFAULT_COSTS);
+  if (sold.n < MIN_SALES || missingCheapSales(comp)) return { profit, lines: [] };
+  const result = profit < 0 ? `a loss of about ${usd(-profit)} at this price` : `profit about ${usd(profit)}`;
+  return { profit, lines: [`${comp.label} sells for about ${usd(sold.median)} (${sold.n} sales), ${result}.`, ...(matchedByName(info, comp) ? ["Matched by name, so check the model number."] : [])] };
+}
+const RESALE_UNKNOWN = "Resale price unknown, so check sold prices before you buy.";
+
+/** Any post by a seller the user follows, whatever the watch or price. */
+export function followedAlert(p: WrListing, comps: Record<string, SavedComp>): Alert | null {
+  if (p.sold) return null;
+  const { lines } = resale(p, comps);
+  return {
+    id: `post:${p.postId}`,
+    title: `u/${p.user} posted${p.price ? `: ${usd(p.price)}` : ""}`,
+    message: [p.title, ...(lines.length ? lines : [RESALE_UNKNOWN]), PAY_SAFELY].join("\n"),
     url: p.url,
     check: uslPage(p.user),
   };
@@ -89,13 +117,9 @@ const DROP_MIN_PROFIT = 50;
 export function dropAlert(p: WrListing, past: Iterable<Past>, comps: Record<string, SavedComp>): Alert | null {
   const before = priceDrop(p, past);
   if (!before) return null;
-  const info = { brand: "", model: "", title: p.title, price: p.price };
-  const comp = findComp(info, comps);
-  const sold = comp && provenPrice(comp, DEFAULT_COSTS.sellOn);
-  const profit = sold ? profitAt(sold.median, p.price, DEFAULT_COSTS) : null;
+  const { profit, lines } = resale(p, comps);
   // Even a few sales, or ones with the cheap end missing, are enough to rule a watch out, but not to promise a profit.
   if (profit !== null && profit < DROP_MIN_PROFIT) return null;
-  const known = comp && sold && sold.n >= MIN_SALES && !missingCheapSales(comp);
   const last = before[before.length - 1];
   return {
     id: `drop:${p.postId}`,
@@ -103,9 +127,8 @@ export function dropAlert(p: WrListing, past: Iterable<Past>, comps: Record<stri
     message: [
       p.title,
       before.length > 1 && `Asked before: ${before.map(usd).join(", ")}.`,
-      known ? `${comp.label} sells for about ${usd(sold.median)} (${sold.n} sales), profit about ${usd(profit!)}.` : "Resale price unknown, so check sold prices before you buy.",
-      known && matchedByName(info, comp) && "Matched by name, so check the model number.",
-      "Check the seller on the scam list, and pay with PayPal Goods & Services.",
+      ...(lines.length ? lines : [RESALE_UNKNOWN]),
+      PAY_SAFELY,
     ].filter(Boolean).join("\n"),
     url: p.url,
     check: uslPage(p.user),
@@ -146,6 +169,8 @@ export interface RedditDeps extends SendDeps {
   newest: () => Promise<WrListing[]>;
   /** Earlier posts to compare a post's price with. It may hold anyone's. */
   past: (p: WrListing) => Promise<Iterable<Past>>;
+  /** Scrambled ids (sellerId) of sellers whose every post is worth an alert. */
+  follow?: ReadonlySet<string>;
 }
 
 /** One look at the newest listings. `seen` lives in memory for the whole job, so repeats cost nothing. */
@@ -182,6 +207,9 @@ export async function ebayLook(comps: Record<string, SavedComp>, seen: Set<strin
 
 export async function redditLook(comps: Record<string, SavedComp>, seen: Set<string>, deps: RedditDeps): Promise<Look> {
   const now = (deps.now ?? Date.now)();
-  const items = (await deps.newest()).map((p) => ({ id: p.postId, title: p.title, price: p.price, at: parseWhen(p.when, now), alert: async () => redditDeal(p, comps) ?? (mayHaveDropped(p) ? dropAlert(p, await deps.past(p), comps) : null) }));
+  const items = (await deps.newest()).map((p) => ({ id: p.postId, title: p.title, price: p.price, at: parseWhen(p.when, now), alert: async () => {
+    if (deps.follow?.has(sellerId(p.user))) return followedAlert(p, comps);
+    return redditDeal(p, comps) ?? (mayHaveDropped(p) ? dropAlert(p, await deps.past(p), comps) : null);
+  } }));
   return look(items, RULES.reddit.freshMs, comps, seen, deps);
 }

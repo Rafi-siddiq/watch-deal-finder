@@ -62,7 +62,7 @@ export interface Past {
   sold: boolean;
   at: number;
 }
-const sellerId = (user: string) => createHash("sha256").update(user.toLowerCase()).digest("hex").slice(0, 16);
+export const sellerId = (user: string) => createHash("sha256").update(user.toLowerCase()).digest("hex").slice(0, 16);
 export const toPast = (p: WrListing, now: number): Past => ({ id: p.postId, seller: sellerId(p.user), title: p.title, price: p.price, sold: p.sold, at: parseWhen(p.when, now) });
 
 const KEEP_MS = 45 * 86_400_000;

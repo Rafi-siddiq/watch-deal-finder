@@ -1,9 +1,9 @@
 // Which new eBay and Reddit listings send a phone alert. Run: npm run test:alert   (exits non-zero on failure)
-import { crazyDeal, dropAlert, ebayLook, redditDeal, redditLook, type Alert, type EbayDeps } from "../lib/alerts";
+import { crazyDeal, dropAlert, ebayLook, followedAlert, redditDeal, redditLook, type Alert, type EbayDeps } from "../lib/alerts";
 import { addSales } from "../lib/comps/stats";
 import type { SavedComp } from "../lib/comps/types";
 import type { EbayItemDetails } from "../lib/ebay";
-import { dropQuery, mayHaveDropped, remember, sameWatchTitle, toPast, type Past } from "../lib/pricedrop";
+import { dropQuery, mayHaveDropped, remember, sameWatchTitle, sellerId, toPast, type Past } from "../lib/pricedrop";
 import { readSubscription } from "../lib/push";
 import type { RawListing } from "../lib/types";
 import type { WrListing } from "../lib/watchrecon";
@@ -131,6 +131,13 @@ async function passes() {
   await reddit([flagship("1yx972h", 650)]);
   await reddit([flagship("1yx972h", 650)]);
   eq("reddit: a price drop is sent once", sent.slice(1), ["drop:1yx972h"]);
+  const followed: Alert[] = [];
+  const follow = (posts: WrListing[], seen = new Set<string>()) => redditLook(comps, seen, { newest: async () => posts, past: async () => [], follow: new Set([sellerId("Liked")]), claim: async () => true, send: async (x) => void followed.push(x), now: () => NOW });
+  const theirs = (over: Partial<WrListing>) => post({ user: "liked", title: "Farer Bernina", price: 1100, ...over });
+  await follow([theirs({ postId: "f1" }), theirs({ postId: "f2", price: 0 }), theirs({ postId: "f3", sold: true }), theirs({ postId: "f4", when: "3 hours ago" }), theirs({ postId: "f5", user: "other" })]);
+  eq("followed seller: every new unsold post, any price, nobody else's", followed.map((x) => [x.id, x.title]), [["post:f1", "u/liked posted: $1,100"], ["post:f2", "u/liked posted"]]);
+  eq("followed seller: says when the resale price is unknown", followed[0].message.includes("Resale price unknown"), true);
+  eq("followed seller: says when it would lose money", followedAlert(theirs({ title: "Seiko SPB143", price: 900 }), comps)?.message.includes("a loss of about $"), true);
   let tries = 0;
   eq("a failed send is tried again", [(await run([[good], [good]], { send: async () => { if (!tries++) throw new Error("down"); } })).results.map((r) => (typeof r === "string" ? r : r.sent)), tries], [["down", 1], 2]);
 }

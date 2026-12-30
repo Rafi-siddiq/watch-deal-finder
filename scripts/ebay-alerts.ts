@@ -1,5 +1,5 @@
 // Phone alerts for eBay and Reddit listings far under what they really sell for, and for Reddit sellers
-// who repost a watch for much less (lib/alerts.ts, lib/pricedrop.ts).
+// who repost a watch for much less (lib/alerts.ts, lib/pricedrop.ts), plus every post by the sellers in FOLLOWED.
 // Kept apart from the scan so neither can break the other, and light on every limit:
 //  - eBay: one search every 2 minutes (720 of the 5,000 calls a day), plus two when something looks good;
 //  - Reddit: one WatchRecon front page every 5 minutes, which holds about 4 hours of posts. Posts are kept in a file
@@ -28,6 +28,12 @@ const REFUSED = /\b(?:401|403|429)\b|max requests/i;
 const MAX_ALERTS = 15;
 const LOOP_MS = (Number(process.env.LOOP_MINUTES) || 0) * MIN;
 const [MIN_PRICE, MAX_PRICE] = [150, 2000];
+
+/**
+ * Sellers the user asked to hear about on every post. Scrambled ids only: this repo is public.
+ * To add one: node -e 'console.log(require("crypto").createHash("sha256").update("username".toLowerCase()).digest("hex").slice(0, 16))'
+ */
+const FOLLOWED = new Set(["504836778e7ad79d"]);
 
 const redis = Redis.fromEnv();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -105,7 +111,7 @@ interface Site {
 const site = (name: string, minutes: number, look: Site["look"]): Site => ({ name, everyMs: minutes * MIN, look, seen: new Set(), next: 0, looks: 0, sent: 0 });
 const SITES = [
   site("ebay", 2, (seen) => ebayLook(comps, seen, { newest: () => newestEbay(MIN_PRICE, MAX_PRICE), available: ebayItemAvailable, details: ebayItemDetails, claim, send })),
-  site("reddit", 5, (seen) => redditLook(comps, seen, { newest: newestPosts, past: pastPosts, claim, send })),
+  site("reddit", 5, (seen) => redditLook(comps, seen, { newest: newestPosts, past: pastPosts, follow: FOLLOWED, claim, send })),
 ];
 
 async function visit(s: Site) {
