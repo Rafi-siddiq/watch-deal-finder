@@ -1,14 +1,15 @@
 // Phone alerts for eBay listings far under what they really sell for (lib/alerts.ts).
 // Kept apart from the scan so neither can break the other, and light on every limit:
 //  - eBay: one search every 2 minutes (720 of the 5,000 calls a day), plus two when something looks good;
-//  - Upstash: one read of the saved sold prices every 2 hours, plus one command per alert. Never per listing.
-// Run: npx tsx scripts/ebay-alerts.ts   (EBAY_CLIENT_ID / _SECRET, UPSTASH_REDIS_REST_URL / _TOKEN, NTFY_TOPIC)
-// This repo's logs are public: print counts only, never the topic.
+//  - Upstash: one read of the saved sold prices every 2 hours, plus three or so per alert. Never per listing.
+// Run: npx tsx scripts/ebay-alerts.ts   (EBAY_CLIENT_ID / _SECRET, UPSTASH_REDIS_REST_URL / _TOKEN)
+// This repo's logs are public: print counts only.
 import { Redis } from "@upstash/redis";
 import { alertPass, type Alert } from "../lib/alerts";
 import { upgradeComp } from "../lib/comps/stats";
 import type { SavedComp } from "../lib/comps/types";
 import { ebayItemAvailable, ebayItemDetails, newestEbay } from "../lib/ebay";
+import { sendToAll } from "../lib/push";
 import { compsLoadAll } from "../lib/redis";
 
 const MIN = 60_000;
@@ -23,29 +24,22 @@ const [MIN_PRICE, MAX_PRICE] = [150, 2000];
 const redis = Redis.fromEnv();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function send(a: Omit<Alert, "id">): Promise<void> {
-  const res = await fetch("https://ntfy.sh", {
-    method: "POST",
-    body: JSON.stringify({ topic: process.env.NTFY_TOPIC, title: a.title, message: a.message, click: a.url, priority: 5 }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new Error(`notification not sent (${res.status})`);
-}
+const send = async (a: Alert) => void (await sendToAll(a));
 
+/** Claimed by this run, so one that failed to send can be tried again. */
+const mine = new Set<string>();
 async function claim(id: string): Promise<boolean> {
+  if (mine.has(id)) return true;
   try {
-    return (await redis.set(`alert:${id}`, 1, { nx: true, ex: 2 * 24 * 3600 })) === "OK";
+    if ((await redis.set(`alert:${id}`, 1, { nx: true, ex: 2 * 24 * 3600 })) !== "OK") return false;
   } catch {
-    return true; // better twice than never
+    // Better twice than never.
   }
+  mine.add(id);
+  return true;
 }
 
 async function main() {
-  if (!process.env.NTFY_TOPIC) return console.log("NTFY_TOPIC not set; nothing to do.");
-  if (process.env.SEND_TEST) {
-    await send({ title: "Watch alerts are on", message: "You'll get one of these when a watch is listed far under what it sells for.", url: "https://watch-deal-finder.vercel.app" });
-    console.log("test notification sent");
-  }
   const started = Date.now();
   const seen = new Set<string>();
   let comps: Record<string, SavedComp> = {};

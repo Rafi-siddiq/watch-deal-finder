@@ -3,6 +3,7 @@ import { alertPass, crazyDeal, type Alert, type AlertDeps } from "../lib/alerts"
 import { addSales } from "../lib/comps/stats";
 import type { SavedComp } from "../lib/comps/types";
 import type { EbayItemDetails } from "../lib/ebay";
+import { readSubscription } from "../lib/push";
 import type { RawListing } from "../lib/types";
 
 const fails: string[] = [];
@@ -41,6 +42,12 @@ eq("a typo or a part price", hit({ price: 160 }), false);
 for (const title of ["Seiko SPB519 bracelet only", "Bezel for Seiko SPB519", "Seiko SPB519 for parts or repair", "Seiko SPB519 untested", "SPB519 homage GMT"]) eq(`not a whole working watch: ${title}`, hit({ title }), false);
 eq("for parts by its condition", hit({ condition: "For parts or not working" }), false);
 eq("unknown shipping is said", crazyDeal(listing({ shippingCost: undefined }), comps)?.message.includes("Shipping isn't shown"), true);
+
+const keys = { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" };
+const fcm = "https://fcm.googleapis.com/fcm/send/abc:123";
+eq("a Pixel's Chrome", readSubscription({ endpoint: fcm, expirationTime: null, keys, extra: 1 }), { endpoint: fcm, keys });
+for (const endpoint of ["http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.com/x", "https://evil.com/?fcm.googleapis.com", "https://fcm.googleapis.com:8443/x", "https://169.254.169.254/x", "https://fcm.googleapis.com@evil.com/x", "nonsense", 5]) eq(`not a push service: ${endpoint}`, readSubscription({ endpoint, keys }), null);
+eq("no keys", readSubscription({ endpoint: fcm }), null);
 
 async function passes() {
   const details = (description: string): EbayItemDetails => ({ aspects: [], authenticityGuarantee: false, description });

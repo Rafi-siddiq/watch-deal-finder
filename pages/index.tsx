@@ -6,6 +6,7 @@ import type { CurrentDrop, DropEvent } from "@/lib/drops";
 import DealCard from "@/components/DealCard";
 import DealPanel from "@/components/DealPanel";
 import DropsPanel from "@/components/DropsPanel";
+import PhoneAlerts from "@/components/PhoneAlerts";
 import type { SavedComp } from "@/lib/comps/types";
 import { readChrono24, type Chrono24Check } from "@/lib/comps/chrono24";
 import { findComp, matchedByName } from "@/lib/comps/key";
@@ -490,6 +491,7 @@ export default function Dashboard() {
 
           {view === "deals" && (
             <>
+              <PhoneAlerts />
               {bannerDrops.length > 0 && (
                 <button onClick={() => go("drops")} className="mb-4 flex w-full items-center justify-between gap-3 rounded-xl bg-brand-dim px-4 py-3 text-left text-[14px]">
                   <span className="min-w-0 truncate">
