@@ -73,6 +73,15 @@ eq("fresh", compFlags(five(60), now), []);
 eq("stale", compFlags(five(61), now), ["eBay prices are 61 days old, so check again"]);
 eq("thin", compFlags(mergeSales(undefined, "ref:1", "x", "ebay", at(1, 2, 3, 4), now)!, now).length, 1);
 
+// A lookup with a $400 minimum leaves out the cheap sales.
+const ebaySales = (...ps: number[]) => mergeSales(undefined, "ref:wk1112", "TAG Heuer WK1112", "ebay", at(...ps), now)!;
+const cutOff = ebaySales(400, 412, 450, 500, 550, 600, 710);
+eq("cut off at the minimum", compFlags(cutOff, now), ["Sales under $400 are missing, so this may sell for less"]);
+eq("a sale under the minimum clears it", compFlags(ebaySales(320, 412, 450, 500, 550, 600, 710), now), []);
+eq("a pricier watch isn't cut off", compFlags(ebaySales(625, 700, 800, 875, 950, 1100), now), []);
+eq("one cheap sale of a pricier watch isn't a cut-off", compFlags(ebaySales(420, 900, 950, 1000, 1100), now), []);
+eq("cut-off prices aren't proven", [resaleFor(cutOff, undefined, DEFAULT_COSTS)?.mayBeHigh, levelOf({}, resaleFor(cutOff, undefined, DEFAULT_COSTS), undefined)], [true, "likely"]);
+
 // Places are kept apart, combined for the overall price, and never double counted.
 let c = five(0);
 c = mergeSales(c, "ref:1", "x", "chrono24", at(1600, 1700))!;

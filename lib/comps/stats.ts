@@ -129,9 +129,24 @@ export function provenPrice(c: SavedComp, sellOn: Venue): Typical | null {
   return sales.length >= MIN_FOR_PROFIT ? t : null;
 }
 
+/** Some eBay lookups were run with this minimum price, so cheaper sales were never saved. */
+const LOOKUP_MIN = 400;
+
+/**
+ * True when the cheap end of the eBay sales looks cut off at the lookup's minimum, which makes
+ * the middle price too high: nothing sold below it, and the sales either start right at it or
+ * are few and all cheap. One saved sale below the minimum clears this.
+ */
+export function missingCheapSales(c: SavedComp): boolean {
+  const s = summarize(c.venues.ebay?.sales ?? []);
+  if (!s || s.n < MIN_FOR_PROFIT || s.low < LOOKUP_MIN) return false;
+  return (s.low <= LOOKUP_MIN + 50 && s.median < 2 * LOOKUP_MIN) || (s.n < 10 && s.median < LOOKUP_MIN + 175);
+}
+
 /** Warnings to show next to a saved comp. Empty = trustworthy. */
 export function compFlags(c: SavedComp, now = Date.now()): string[] {
   const flags: string[] = [];
+  if (missingCheapSales(c)) flags.push(`Sales under $${LOOKUP_MIN} are missing, so this may sell for less`);
   for (const [v, s] of Object.entries(c.venues) as [Venue, VenueSales][]) {
     const days = Math.floor((now - s.savedAt) / 86_400_000);
     if (v !== "mine" && days > STALE_AFTER_DAYS) flags.push(`${venueLabel(v)} prices are ${days} days old, so check again`);

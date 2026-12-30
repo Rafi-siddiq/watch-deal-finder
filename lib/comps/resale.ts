@@ -1,7 +1,7 @@
 import type { SavedComp } from "./types.ts";
 import { checkIsFresh, type Chrono24Check } from "./chrono24.ts";
 import { profitAt, type ResaleCosts } from "./maxPay.ts";
-import { provenPrice, type Typical } from "./stats.ts";
+import { missingCheapSales, provenPrice, type Typical } from "./stats.ts";
 
 export interface Resale {
   /** What to plan on selling it for. */
@@ -10,6 +10,8 @@ export interface Resale {
   sold: Typical | null;
   /** The cheapest US seller on Chrono24 sets the price: buyers won't pay more than that. */
   capped: boolean;
+  /** The price comes from sales that are missing the cheap ones, so it may be too high. */
+  mayBeHigh?: boolean;
 }
 
 /** What a watch should resell for: real sales, but never more than the cheapest US ask on Chrono24. */
@@ -17,7 +19,9 @@ export function resaleFor(comp: SavedComp | undefined, check: Chrono24Check | un
   const sold = comp ? provenPrice(comp, costs.sellOn) : null;
   const rival = check && checkIsFresh(check, now) ? check.usLow : undefined;
   if (rival !== undefined && (!sold || rival < sold.median)) return { price: rival, sold, capped: true };
-  return sold ? { price: sold.median, sold, capped: false } : null;
+  if (!sold) return null;
+  const fromEbay = !sold.venue || sold.venue === "ebay";
+  return { price: sold.median, sold, capped: false, ...(fromEbay && missingCheapSales(comp!) && { mayBeHigh: true }) };
 }
 
 export type Level = "proven" | "likely" | "rough";
@@ -29,7 +33,7 @@ const MANY_US_ASKS = 3;
 
 /** How far to trust a deal's price: real sales, many asks for the same reference, or a rough guess. */
 export function levelOf(d: { compBasis?: string; compCount?: number }, resale: Resale | null, check: Chrono24Check | undefined, now = Date.now()): Level {
-  if (resale?.sold) return "proven";
+  if (resale?.sold) return resale.mayBeHigh ? "likely" : "proven";
   if (check && checkIsFresh(check, now) && check.usN >= MANY_US_ASKS) return "likely";
   const sameRef = Boolean(d.compBasis) && !/^(?:same model|similar listings|model table|your saved)/.test(d.compBasis!);
   return sameRef && (d.compCount ?? 0) >= MANY_ASKS ? "likely" : "rough";

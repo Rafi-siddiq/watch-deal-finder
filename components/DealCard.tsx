@@ -39,7 +39,11 @@ export default function DealCard({ deal: d, href, dim, resale, level, costs, isN
           {d.source === "ebay" ? "eBay" : "Reddit"}, {whenLabel(d)}
           {d.caseMm ? `, ${d.caseMm}mm` : ""}
         </span>
-        {(maybeSold(d) || warn) && <span className="mt-0.5 block text-[13px] text-warning">{maybeSold(d) ? "May be gone" : "Check first"}</span>}
+        {(maybeSold(d) || warn || resale?.mayBeHigh) && (
+          <span className="mt-0.5 block text-[13px] text-warning">
+            {[maybeSold(d) ? "May be gone" : warn && "Check first", resale?.mayBeHigh && "May sell for less"].filter(Boolean).join(". ")}
+          </span>
+        )}
       </Link>
     </li>
   );

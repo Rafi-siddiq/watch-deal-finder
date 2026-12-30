@@ -99,7 +99,7 @@ function Row({ comp: c, name, costs, onOpen, onRefresh, onDelete }: { comp: Save
           <span className="tabular-nums">{fmtMoney(price)}</span>
         </span>
         <span className="flex justify-between gap-3 text-[13px] text-muted">
-          <span className={flag ? "text-warning" : ""}>{flag?.startsWith("Only") ? flag.split(",")[0] : flag ?? `${c.n} sales`}</span>
+          <span className={flag ? "text-warning" : ""}>{flag && /^(?:Only|Sales under)/.test(flag) ?flag.split(",")[0] : flag ?? `${c.n} sales`}</span>
           <span className="shrink-0 tabular-nums">pay {fmtMoney(maxPay(price, costs))}</span>
         </span>
       </button>
