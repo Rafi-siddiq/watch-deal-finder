@@ -1,18 +1,23 @@
-// Phone alerts for eBay and Reddit listings far under what they really sell for (lib/alerts.ts).
+// Phone alerts for eBay and Reddit listings far under what they really sell for, and for Reddit sellers
+// who repost a watch for much less (lib/alerts.ts, lib/pricedrop.ts).
 // Kept apart from the scan so neither can break the other, and light on every limit:
 //  - eBay: one search every 2 minutes (720 of the 5,000 calls a day), plus two when something looks good;
-//  - Reddit: one WatchRecon front page every 5 minutes, which holds about 4 hours of posts;
+//  - Reddit: one WatchRecon front page every 5 minutes, which holds about 4 hours of posts. Posts are kept in a file
+//    (POSTS_FILE, carried between runs by the workflow's cache) to compare prices with; until it covers two weeks,
+//    one WatchRecon search per new post fills in;
 //  - Upstash: one read of the saved sold prices every 2 hours, plus three or so per alert. Never per listing.
 // Run: npx tsx scripts/ebay-alerts.ts   (EBAY_CLIENT_ID / _SECRET, UPSTASH_REDIS_REST_URL / _TOKEN)
 // This repo's logs are public: print counts only.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Redis } from "@upstash/redis";
 import { ebayLook, redditLook, type Alert, type Look } from "../lib/alerts";
 import { upgradeComp } from "../lib/comps/stats";
 import type { SavedComp } from "../lib/comps/types";
 import { ebayItemAvailable, ebayItemDetails, newestEbay } from "../lib/ebay";
+import { dropQuery, remember, toPast, type Past } from "../lib/pricedrop";
 import { sendToAll } from "../lib/push";
 import { compsLoadAll } from "../lib/redis";
-import { newestReddit } from "../lib/watchrecon";
+import { newestReddit, type WrListing } from "../lib/watchrecon";
 
 const MIN = 60_000;
 const TICK_MS = MIN;
@@ -52,6 +57,41 @@ async function loadPrices() {
   console.log(new Date().toISOString(), "sold prices loaded:", Object.keys(comps).length);
 }
 
+const POSTS_FILE = process.env.POSTS_FILE;
+/** WatchRecon's search goes back this far. */
+const SEARCH_MS = 14 * 24 * 60 * MIN;
+const kept = new Map<string, Past>();
+let searchAgainAt = 0;
+
+function loadPosts() {
+  if (!POSTS_FILE || !existsSync(POSTS_FILE)) return;
+  try {
+    for (const p of JSON.parse(readFileSync(POSTS_FILE, "utf8")) as Past[]) kept.set(p.id, p);
+  } catch {
+    console.log("kept posts couldn't be read; starting again");
+  }
+}
+
+async function newestPosts(): Promise<WrListing[]> {
+  const posts = await newestReddit();
+  remember(kept, posts);
+  if (POSTS_FILE) writeFileSync(POSTS_FILE, JSON.stringify([...kept.values()]));
+  return posts;
+}
+
+/** The posts kept, plus a search while they cover less than one could. A failed search never holds up the rest. */
+async function pastPosts(p: WrListing): Promise<Past[]> {
+  const now = Date.now();
+  const past = [...kept.values()];
+  if (now < searchAgainAt || past.some((x) => now - x.at > SEARCH_MS)) return past;
+  try {
+    return [...(await newestReddit(dropQuery(p.title))).filter((x) => !kept.has(x.postId)).map((x) => toPast(x, now)), ...past];
+  } catch {
+    searchAgainAt = now + PAUSE_MS;
+    return past;
+  }
+}
+
 /** One site: how often to look, and what it has seen. A failure here never stops the other site. */
 interface Site {
   name: string;
@@ -65,7 +105,7 @@ interface Site {
 const site = (name: string, minutes: number, look: Site["look"]): Site => ({ name, everyMs: minutes * MIN, look, seen: new Set(), next: 0, looks: 0, sent: 0 });
 const SITES = [
   site("ebay", 2, (seen) => ebayLook(comps, seen, { newest: () => newestEbay(MIN_PRICE, MAX_PRICE), available: ebayItemAvailable, details: ebayItemDetails, claim, send })),
-  site("reddit", 5, (seen) => redditLook(comps, seen, { newest: newestReddit, claim, send })),
+  site("reddit", 5, (seen) => redditLook(comps, seen, { newest: newestPosts, past: pastPosts, claim, send })),
 ];
 
 async function visit(s: Site) {
@@ -89,6 +129,8 @@ async function visit(s: Site) {
 
 async function main() {
   const started = Date.now();
+  loadPosts();
+  console.log("posts kept from earlier runs:", kept.size);
   for (;;) {
     let wait = TICK_MS;
     try {

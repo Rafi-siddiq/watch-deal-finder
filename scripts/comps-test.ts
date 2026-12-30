@@ -1,4 +1,5 @@
 // Run: npm run test:comps   (exits non-zero on failure)
+import { refByName } from "../lib/comps/names.ts";
 import { readFileSync } from "node:fs";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, parseSoldPaste } from "../lib/comps/parse.ts";
 import { addSales, compFlags, condense, mergeSales, provenPrice, summarize, typicalPrice } from "../lib/comps/stats.ts";
@@ -296,6 +297,7 @@ eq("proven flips need real sales and your profit", [isProvenFlip(3000, resaleAt(
 const hydro = { "ref:l3.779.4": { key: "ref:l3.779.4", label: "Longines L3.779.4", median: 2288 } as SavedComp, "ref:79030n": { key: "ref:79030n", label: "Tudor 79030N", median: 3384 } as SavedComp, "ref:l3.830.4": { key: "ref:l3.830.4", label: "Longines L3.830.4", median: 1300 } as SavedComp };
 const byTitle = (title: string, price: number) => findComp({ brand: "", model: "", title, price }, hydro)?.key;
 eq("name: one watch", [byTitle("Longines Hydroconquest 39mm Mint", 1850), byTitle("Longines HydroConquest 39mm Green $1,900 firm", 1900), byTitle("Tudor Black Bay 58 39mm", 2650), byTitle("Longines Conquest, 41mm black dial", 1000)], ["ref:l3.779.4", "ref:l3.779.4", "ref:79030n", "ref:l3.830.4"]);
+eq("name: the ones added for Reddit alerts", ["Longines Flagship 40mm Blue Sunburst Dial", "Longines Flagship Heritage 40mm", "Longines HydroConquest 42mm - Green Dial", "Longines Spirit Pilot 39mm", "Longines Spirit Pilot Flyback 39.5mm", "Longines Master Collection Chronograph Moonphase 40mm", "Longines Master Collection Moonphase 40mm", "Tudor 1926 41mm Black Dial", "Tudor 1926 Luna 41mm", "Tudor Pelagos FXD Black"].map((t) => refByName(t, t.split(" ")[0])), ["l4.984.4", undefined, "l3.788.4", "l3.809.4", undefined, "l2.673.4", undefined, "91650", undefined, "25717n"]);
 eq("name: straps, typos and older models are too cheap", [byTitle("Tudor Black Bay 58 Rubber New 11/2026, $4200", 200), byTitle("[WTS] Longines Hydroconquest 39mm/20mm Mesh bracelet", 300), byTitle("[USA] Longines HydroConquest 39mm $750", 750)], [undefined, undefined, undefined]);
 eq("name: other versions", [byTitle("Tudor BB 58 Coke Brand New Full set 2026", 4900), byTitle("Tudor Black Bay 58 Burgundy", 3900), byTitle("Longines Hydroconquest Commonwealth Games, 39mm", 2800), byTitle("Longines Conquest VHP 41mm", 1000), byTitle("Longines Hydroconquest 41mm", 1000)], [undefined, undefined, undefined, undefined, undefined]);
 eq("name: several watches, or a copy", [byTitle("Tudor Black Bay 58 2026 & Longines Hydroconquest 39mm Black", 3000), byTitle("Longines Hydroconquest 39mm & Conquest 41mm", 2000), byTitle("San Martin Tudor Black Bay 58 homage", 2900), byTitle("discontinued BNIB 39mm FC Highlife and Longines 36mm Hydroconquest", 1890)], [undefined, undefined, undefined, undefined]);

@@ -4,6 +4,7 @@ import { notAWatch } from "./comps/parse";
 import { MIN_SALES, missingCheapSales, provenPrice } from "./comps/stats";
 import type { SavedComp } from "./comps/types";
 import type { EbayItemDetails } from "./ebay";
+import { mayHaveDropped, priceDrop, type Past } from "./pricedrop";
 import type { RawListing } from "./types";
 import { ACCOUNT_BLOCKLIST, ebayDefect, excludedListing, parseWhen, type WrListing } from "./watchrecon";
 
@@ -32,6 +33,7 @@ export interface Alert {
   check?: string;
 }
 
+const uslPage = (user: string) => `https://www.reddit.com/r/UniversalScammerList/wiki/database/${encodeURIComponent(user.toLowerCase())}`;
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 
 /** What a listing at this price would make against that exact reference's real sales, when it is good enough to interrupt for. */
@@ -76,7 +78,37 @@ export function redditDeal(p: WrListing, comps: Record<string, SavedComp>): Aler
     title: `Reddit, ${s.title}`,
     message: [...s.lines, s.share < SCAM_SHARE && "This cheap is also how scams look, so check the seller hard.", "Check the seller on the scam list, and pay with PayPal Goods & Services."].filter(Boolean).join("\n"),
     url: p.url,
-    check: `https://www.reddit.com/r/UniversalScammerList/wiki/database/${encodeURIComponent(p.user.toLowerCase())}`,
+    check: uslPage(p.user),
+  };
+}
+
+/** Under this much profit at the usual sold price, a drop still isn't worth interrupting for. */
+const DROP_MIN_PROFIT = 50;
+
+/** A Reddit seller reposting the same watch for much less, even when no sold price is saved for it. */
+export function dropAlert(p: WrListing, past: Iterable<Past>, comps: Record<string, SavedComp>): Alert | null {
+  const before = priceDrop(p, past);
+  if (!before) return null;
+  const info = { brand: "", model: "", title: p.title, price: p.price };
+  const comp = findComp(info, comps);
+  const sold = comp && provenPrice(comp, DEFAULT_COSTS.sellOn);
+  const profit = sold ? profitAt(sold.median, p.price, DEFAULT_COSTS) : null;
+  // Even a few sales, or ones with the cheap end missing, are enough to rule a watch out, but not to promise a profit.
+  if (profit !== null && profit < DROP_MIN_PROFIT) return null;
+  const known = comp && sold && sold.n >= MIN_SALES && !missingCheapSales(comp);
+  const last = before[before.length - 1];
+  return {
+    id: `drop:${p.postId}`,
+    title: `Reddit price drop: ${usd(last)} to ${usd(p.price)}`,
+    message: [
+      p.title,
+      before.length > 1 && `Asked before: ${before.map(usd).join(", ")}.`,
+      known ? `${comp.label} sells for about ${usd(sold.median)} (${sold.n} sales), profit about ${usd(profit!)}.` : "Resale price unknown, so check sold prices before you buy.",
+      known && matchedByName(info, comp) && "Matched by name, so check the model number.",
+      "Check the seller on the scam list, and pay with PayPal Goods & Services.",
+    ].filter(Boolean).join("\n"),
+    url: p.url,
+    check: uslPage(p.user),
   };
 }
 
@@ -93,7 +125,7 @@ interface Item {
   title: string;
   price?: number;
   at: number;
-  alert: () => Alert | null;
+  alert: () => Alert | null | Promise<Alert | null>;
   /** Last check before sending: is it still for sale, and does it work? */
   ok?: () => Promise<boolean>;
 }
@@ -112,6 +144,8 @@ export interface EbayDeps extends SendDeps {
 }
 export interface RedditDeps extends SendDeps {
   newest: () => Promise<WrListing[]>;
+  /** Earlier posts to compare a post's price with. It may hold anyone's. */
+  past: (p: WrListing) => Promise<Iterable<Past>>;
 }
 
 /** One look at the newest listings. `seen` lives in memory for the whole job, so repeats cost nothing. */
@@ -124,7 +158,7 @@ async function look(items: Item[], freshMs: number, comps: Record<string, SavedC
   let priced = 0;
   for (const i of fresh) {
     if (findComp({ brand: "", model: "", title: i.title, price: i.price }, comps)) priced++;
-    const alert = now - i.at <= freshMs ? i.alert() : null;
+    const alert = now - i.at <= freshMs ? await i.alert() : null;
     if (alert && (!i.ok || (await i.ok())) && (await deps.claim(alert.id))) {
       await deps.send(alert);
       sent++;
@@ -148,6 +182,6 @@ export async function ebayLook(comps: Record<string, SavedComp>, seen: Set<strin
 
 export async function redditLook(comps: Record<string, SavedComp>, seen: Set<string>, deps: RedditDeps): Promise<Look> {
   const now = (deps.now ?? Date.now)();
-  const items = (await deps.newest()).map((p) => ({ id: p.postId, title: p.title, price: p.price, at: parseWhen(p.when, now), alert: () => redditDeal(p, comps) }));
+  const items = (await deps.newest()).map((p) => ({ id: p.postId, title: p.title, price: p.price, at: parseWhen(p.when, now), alert: async () => redditDeal(p, comps) ?? (mayHaveDropped(p) ? dropAlert(p, await deps.past(p), comps) : null) }));
   return look(items, RULES.reddit.freshMs, comps, seen, deps);
 }

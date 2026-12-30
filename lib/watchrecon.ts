@@ -270,10 +270,11 @@ async function get(params: Record<string, string | number>, sources: string[] = 
 
 /**
  * The 50 newest Reddit posts, about 4 hours of them, from WatchRecon's front page. One request and no
- * search options: its robots.txt asks bots to leave those alone, and this gets read often.
+ * search options: its robots.txt asks bots to leave those alone, and this gets read often. With words,
+ * the newest posts that match them, up to two weeks back.
  */
-export async function newestReddit(): Promise<WrListing[]> {
-  const res = await fetch(BASE, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30_000) });
+export async function newestReddit(words?: string): Promise<WrListing[]> {
+  const res = await fetch(words ? `${BASE}?${new URLSearchParams({ query: words })}` : BASE, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`WatchRecon HTTP ${res.status}`);
   return parse(await res.text());
 }

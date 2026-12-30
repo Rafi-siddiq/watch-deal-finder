@@ -1,8 +1,9 @@
 // Which new eBay and Reddit listings send a phone alert. Run: npm run test:alert   (exits non-zero on failure)
-import { crazyDeal, ebayLook, redditDeal, redditLook, type Alert, type EbayDeps } from "../lib/alerts";
+import { crazyDeal, dropAlert, ebayLook, redditDeal, redditLook, type Alert, type EbayDeps } from "../lib/alerts";
 import { addSales } from "../lib/comps/stats";
 import type { SavedComp } from "../lib/comps/types";
 import type { EbayItemDetails } from "../lib/ebay";
+import { dropQuery, mayHaveDropped, remember, sameWatchTitle, toPast, type Past } from "../lib/pricedrop";
 import { readSubscription } from "../lib/push";
 import type { RawListing } from "../lib/types";
 import type { WrListing } from "../lib/watchrecon";
@@ -57,6 +58,39 @@ eq("reddit: scam-cheap is said", redditDeal(post({ price: 450 }), comps)?.messag
 eq("reddit: a part or a typo", redditDeal(post({ price: 200 }), comps), null);
 eq("reddit: a repost at the same price is the same alert, a cheaper one isn't", [redditDeal(post({ postId: "zzz" }), comps)?.id === r?.id, redditDeal(post({ price: 580 }), comps)?.id === r?.id], [true, false]);
 
+// A price drop: melbigmike's Flagship, $950 to $650 in 17 days, which no saved price could catch.
+const flagship = (id: string, price: number, over: Partial<WrListing> = {}) => post({ postId: id, title: `Longines Flagship 40mm Blue Sunburst Dial $${price}`, price, user: "Some_Seller", ...over });
+const past = (...posts: WrListing[]) => posts.map((p) => toPast(p, NOW));
+const before = past(flagship("1yvkq30", 800), flagship("1yi0000", 950), flagship("1yrtg9v", 850), flagship("1yrspvp", 850));
+const drop = (p: WrListing, from: Past[] = before) => dropAlert(p, from, comps);
+const d = drop(flagship("1yx972h", 650));
+eq("drop: the $650 Flagship", [d?.title, d?.message.split("\n").slice(1, 3), d?.id], ["Reddit price drop: $800 to $650", ["Asked before: $950, $850, $800.", "Resale price unknown, so check sold prices before you buy."], "drop:1yx972h"]);
+eq("drop: too small", drop(flagship("1yx972h", 720)), null);
+eq("drop: a repost at the same price", drop(flagship("1yx972h", 800)), null);
+eq("drop: too big to be the same watch", drop(flagship("1yx972h", 300)), null);
+eq("drop: someone else's watch", drop(flagship("1yx972h", 650, { user: "Other" })), null);
+eq("drop: only earlier posts count", drop(flagship("1ya0000", 650)), null);
+eq("drop: the earlier one sold", drop(flagship("1yx972h", 650), past(flagship("1yvkq30", 800, { sold: true }))), null);
+eq("drop: sold", drop(flagship("1yx972h", 650, { sold: true })), null);
+const spb = (id: string, price: number) => post({ postId: id, title: "Seiko SPB143 full kit", price });
+eq("drop: a known watch says what it sells for", dropAlert(spb("1yb", 620), past(spb("1ya", 800)), comps)?.message.includes("Seiko SPB143 sells for about $875 (9 sales), profit about $163."), true);
+eq("drop: a known watch still priced too high", dropAlert(spb("1yb", 800), past(spb("1ya", 1000)), comps), null);
+eq("drop: a few sales are enough to rule it out", dropAlert(post({ postId: "1yb", title: "Seiko SPB451", price: 900 }), past(post({ postId: "1ya", title: "Seiko SPB451", price: 1200 })), comps), null);
+for (const [x, y, same] of [
+  ["Lorier Rambler Full Set", "Lorier Rambler", true],
+  ["PRICE DROP Omega Railmaster 2503.52 39mm - $2,290", "Omega Railmaster 2503.52 39mm - $2,750", true],
+  ["Longines L2.673.4.78.3 Moonphase", "Longines Master Collection L2.673.4", true],
+  ["Longines Master Moonphase L2.673.4.78.3", "Longines Master Moonphase L2.673.4.92.6", false],
+  ["Tudor Prince Date-Day 76200 Black Dial", "Tudor Prince Date-Day 76200 Blue Dial", false],
+  ["Seiko 5 Sports HDB003 - 145th Anniversary Limited Edition", "Seiko Prospex Alpinist HBC006J1 - 145th Anniversary Limited Edition", false],
+  ["Oris Aquis Date 41.5mm", "Oris Aquis Date 43.5mm", false],
+] as const) eq(`same watch: ${x} / ${y}`, sameWatchTitle(x, y), same);
+eq("drop: old watches, Swatches and high prices aren't looked up", ["1967 Seiko Lord Matic", "Vintage Omega Geneve", "Omega x Swatch Mission to Mars"].map((title) => mayHaveDropped(post({ title }))).concat(mayHaveDropped(post({ price: 3000 }))), [false, false, false, false]);
+eq("drop: what to search for", dropQuery("Longines Flagship 40mm Blue Sunburst Dial $650"), "Longines flagship blue");
+const kept = new Map<string, Past>();
+remember(kept, [flagship("a", 800), flagship("b", 0), flagship("c", 700, { when: "Oct 1, 2026" })], NOW);
+eq("kept posts: priced ones under 45 days old, without the username", [[...kept.keys()], JSON.stringify([...kept.values()]).toLowerCase().includes("some_seller")], [["a"], false]);
+
 const keys = { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" };
 const fcm = "https://fcm.googleapis.com/fcm/send/abc:123";
 eq("a Pixel's Chrome", readSubscription({ endpoint: fcm, expirationTime: null, keys, extra: 1 }), { endpoint: fcm, keys });
@@ -90,10 +124,13 @@ async function passes() {
   eq("more listed than one page holds", (await run([[dull], [listing({ id: "v1|3|0", title: "Invicta" })]])).results.map((r) => (typeof r === "string" ? r : r.full)), [false, true]);
   const sent: string[] = [];
   const seen = new Set<string>();
-  const reddit = (posts: WrListing[]) => redditLook(comps, seen, { newest: async () => posts, claim: async () => true, send: async (x) => void sent.push(x.id), now: () => NOW });
+  const reddit = (posts: WrListing[]) => redditLook(comps, seen, { newest: async () => posts, past: async () => before, claim: async () => true, send: async (x) => void sent.push(x.id), now: () => NOW });
   await reddit([post(), post({ postId: "old", user: "b", when: "3 hours ago" })]);
   await reddit([post()]);
   eq("reddit: sent once, and not for old posts", sent.length, 1);
+  await reddit([flagship("1yx972h", 650)]);
+  await reddit([flagship("1yx972h", 650)]);
+  eq("reddit: a price drop is sent once", sent.slice(1), ["drop:1yx972h"]);
   let tries = 0;
   eq("a failed send is tried again", [(await run([[good], [good]], { send: async () => { if (!tries++) throw new Error("down"); } })).results.map((r) => (typeof r === "string" ? r : r.sent)), tries], [["down", 1], 2]);
 }

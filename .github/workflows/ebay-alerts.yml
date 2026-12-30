@@ -1,4 +1,4 @@
-# Phone alerts for eBay and Reddit watches listed far under what they really sell for (scripts/ebay-alerts.ts).
+# Phone alerts for eBay and Reddit watches listed far under what they really sell for, and Reddit price drops (scripts/ebay-alerts.ts).
 # Looks at eBay every 2 minutes and Reddit every 5 for ~5.5h, then starts its own replacement; the schedule only restarts it if it ever stops.
 # Separate from scan-deals so neither can break the other. Alerts go to every
 # device that tapped "Turn on alerts" on the site (lib/push.ts).
@@ -40,11 +40,25 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
         if: steps.gate.outputs.ok
+      # Recent Reddit posts, to spot a seller cutting a price. Each run saves its own copy; GitHub deletes old ones.
+      - uses: actions/cache/restore@v4
+        if: steps.gate.outputs.ok
+        with:
+          path: reddit-posts.json
+          key: reddit-posts-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: reddit-posts-
       - name: Look for underpriced watches every 2 minutes
         if: steps.gate.outputs.ok
         env:
           LOOP_MINUTES: "325"
+          POSTS_FILE: reddit-posts.json
         run: npx -y tsx@4.19.2 scripts/ebay-alerts.ts
+      - uses: actions/cache/save@v4
+        if: always() && steps.gate.outputs.ok && hashFiles('reddit-posts.json') != ''
+        continue-on-error: true
+        with:
+          path: reddit-posts.json
+          key: reddit-posts-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Start the next loop
         if: success() && steps.gate.outputs.ok
         env:

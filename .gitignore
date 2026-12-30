@@ -43,3 +43,6 @@ yarn-error.log*
 next-env.d.ts
 
 .vercel
+
+# posts kept by the alert job
+/reddit-posts.json

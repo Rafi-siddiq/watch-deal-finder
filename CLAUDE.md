@@ -14,6 +14,8 @@
   Check the database's Usage tab in the Upstash console before scanning more often.
 - Phone alerts for eBay and Reddit (`ebay-alerts` workflow, `lib/alerts.ts`, `lib/push.ts`) look every 2-5 minutes but keep their state in memory:
   about 500 Upstash commands a month. Keep it that way: never read or write Redis per listing or per look.
+  Reddit price drops (`lib/pricedrop.ts`) compare each post with the seller's earlier ones, kept in a GitHub Actions cache file with a
+  scrambled seller id, never the username. WatchRecon's search only fills in at first: it often no longer lists a seller's earlier post.
 - Fix for the cause lives in paylisted branch `cut-isr-reads` (AI crawlers blocked in robots.ts, sitemap trimmed to
   the newest 300 jobs). Check whether it has merged before assuming usage is fixed.
 
