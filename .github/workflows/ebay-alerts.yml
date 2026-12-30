@@ -1,0 +1,59 @@
+# Phone alerts for eBay watches listed far under what they really sell for (scripts/ebay-alerts.ts).
+# Looks every 2 minutes for ~5.5h, then starts its own replacement; the schedule only restarts it if it ever stops.
+# Separate from scan-deals so neither can break the other. Does nothing until the NTFY_TOPIC secret is set.
+# Run workflow with "test" ticked to send one test notification.
+name: ebay-alerts
+
+on:
+  schedule:
+    - cron: "47 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Send a test notification first"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ebay-alerts
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - name: Check secrets
+        id: gate
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then echo "NTFY_TOPIC not set; skipping."; else echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ok
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.ok
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+        if: steps.gate.outputs.ok
+      - name: Look for underpriced watches every 2 minutes
+        if: steps.gate.outputs.ok
+        env:
+          LOOP_MINUTES: "325"
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          SEND_TEST: ${{ inputs.test && '1' || '' }}
+        run: npx -y tsx@4.19.2 scripts/ebay-alerts.ts
+      - name: Start the next loop
+        if: success() && steps.gate.outputs.ok
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/ebay-alerts.yml/dispatches" -f ref=main

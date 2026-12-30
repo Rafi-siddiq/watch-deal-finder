@@ -625,6 +625,11 @@ export function ebayDetailProblem(det: EbayItemDetails): string | null {
   const mm = parseFloat(aspect("Case Size"));
   if (mm >= 20 && mm < 34) return `${mm}mm case`;
   if (/gold[- ]?(?:plated|tone|filled)|vermeil/i.test(`${aspect("Case Material")} ${aspect("Band Material")}`)) return "plated gold";
+  return ebayDefect(det);
+}
+
+/** The first defect in an eBay listing's condition notes or description, or null. */
+export function ebayDefect(det: EbayItemDetails): string | null {
   const notes = `${det.conditionDescription ?? ""} ${det.description}`;
   for (const m of notes.matchAll(EBAY_DEFECT)) {
     if (!NEGATED.test(notes.slice(Math.max(0, (m.index ?? 0) - 24), m.index))) return `condition notes say "${m[0]}"`;

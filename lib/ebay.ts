@@ -161,35 +161,7 @@ export async function fetchEbayListings(limitPerTerm = 75): Promise<EbayFetchRes
       for (const it of items ?? []) {
         if (!it.itemId || seen.has(it.itemId)) continue;
         seen.add(it.itemId);
-        const priceVal = it.price?.value ? Number(it.price.value) : NaN;
-        // Embed the structured price into the body so the shared price parser
-        // (lib/scoring) picks it up uniformly with Reddit listings.
-        const priceText = Number.isFinite(priceVal) ? `Price: $${priceVal}` : "";
-        out.push({
-          source: "ebay",
-          id: it.itemId,
-          title: it.title,
-          body: priceText,
-          url: it.itemWebUrl,
-          createdAt: it.itemCreationDate ? Date.parse(it.itemCreationDate) : Date.now(),
-          // Leaf category lets the scorer drop accessory listings (straps/belts/
-          // parts) that keyword-match a brand but aren't wristwatches.
-          leafCategoryIds: it.leafCategoryIds,
-          // Images already present in the search response — no extra API calls.
-          imageUrl: it.image?.imageUrl,
-          additionalImageUrls: (it.additionalImages ?? [])
-            .map((img) => img?.imageUrl)
-            .filter((u): u is string => Boolean(u))
-            .slice(0, 3),
-          // Structured condition from the Browse API (e.g. "Pre-owned", "New").
-          condition: it.condition,
-          price: Number.isFinite(priceVal) ? priceVal : undefined,
-          shippingCost: shippingOf(it),
-          sellerName: it.seller?.username,
-          sellerFeedback: it.seller?.feedbackScore,
-          sellerPositivePct: it.seller?.feedbackPercentage ? Number(it.seller.feedbackPercentage) : undefined,
-          country: it.itemLocation?.country,
-        });
+        out.push(toListing(it));
       }
     } catch (e) {
       console.error(`[ebay] search "${term}" failed:`, (e as Error).message);
@@ -197,6 +169,52 @@ export async function fetchEbayListings(limitPerTerm = 75): Promise<EbayFetchRes
     }
   }
   return { listings: out, failed, attempted: SEARCH_TERMS.length };
+}
+
+function toListing(it: BrowseItem): RawListing {
+  const priceVal = it.price?.value ? Number(it.price.value) : NaN;
+  return {
+    source: "ebay",
+    id: it.itemId,
+    title: it.title,
+    // Embed the structured price into the body so the shared price parser
+    // (lib/scoring) picks it up uniformly with Reddit listings.
+    body: Number.isFinite(priceVal) ? `Price: $${priceVal}` : "",
+    url: it.itemWebUrl,
+    createdAt: it.itemCreationDate ? Date.parse(it.itemCreationDate) : Date.now(),
+    // Leaf category lets the scorer drop accessory listings (straps/belts/
+    // parts) that keyword-match a brand but aren't wristwatches.
+    leafCategoryIds: it.leafCategoryIds,
+    // Images already present in the search response — no extra API calls.
+    imageUrl: it.image?.imageUrl,
+    additionalImageUrls: (it.additionalImages ?? [])
+      .map((img) => img?.imageUrl)
+      .filter((u): u is string => Boolean(u))
+      .slice(0, 3),
+    // Structured condition from the Browse API (e.g. "Pre-owned", "New").
+    condition: it.condition,
+    price: Number.isFinite(priceVal) ? priceVal : undefined,
+    shippingCost: shippingOf(it),
+    sellerName: it.seller?.username,
+    sellerFeedback: it.seller?.feedbackScore,
+    sellerPositivePct: it.seller?.feedbackPercentage ? Number(it.seller.feedbackPercentage) : undefined,
+    country: it.itemLocation?.country,
+  };
+}
+
+/** The newest Buy It Now wristwatches from US sellers in a price range, every brand, in one API call. */
+export async function newestEbay(min: number, max: number): Promise<RawListing[]> {
+  const search = (token: string) =>
+    fetchWithBackoff(`${BROWSE_SEARCH}?${new URLSearchParams({
+      category_ids: WRISTWATCH_CATEGORY,
+      filter: `buyingOptions:{FIXED_PRICE},itemLocationCountry:US,price:[${min}..${max}],priceCurrency:USD`,
+      sort: "newlyListed",
+      limit: "200",
+    })}`, { headers: { Authorization: `Bearer ${token}`, "X-EBAY-C-MARKETPLACE-ID": MARKETPLACE } });
+  let res = await search(await getToken());
+  if (res.status === 401) res = await search(await getToken(BASE_SCOPE, true));
+  if (!res.ok) throw new Error(`eBay search ${res.status}`);
+  return (((await res.json()) as { itemSummaries?: BrowseItem[] }).itemSummaries ?? []).filter((it) => it.itemId).map(toListing);
 }
 
 /** Cheapest listed shipping (0 = free); undefined when the summary doesn't say. */

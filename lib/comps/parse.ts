@@ -121,11 +121,18 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-function problemWith(title: string, ref?: string): string | undefined {
+/** Why a title isn't one whole, genuine, working watch. */
+export function notAWatch(title: string): string | undefined {
   if (NOT_WORKING.test(title)) return "Parts or not working";
   if (NOT_REAL.test(title)) return "Not genuine";
   if (LOT.test(title)) return "Lot of several";
   if (SPARE.test(title) || PIECE_ONLY.test(title) || (ACCESSORY.test(title) && !WHOLE_WATCH.test(title) && !COMES_WITH.test(title))) return "Accessory, not a watch";
+  return undefined;
+}
+
+function problemWith(title: string, ref?: string): string | undefined {
+  const bad = notAWatch(title);
+  if (bad) return bad;
   if (ref && !title.toLowerCase().includes(ref)) {
     const refs = refTokens(title);
     const other = refs.includes(ref) ? undefined : refs[0];
