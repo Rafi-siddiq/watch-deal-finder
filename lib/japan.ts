@@ -1,5 +1,5 @@
 import type { SavedComp } from "./comps/types";
-import { findComp, matchedByName } from "./comps/key.ts";
+import { findComp, matchedByName, refFromText } from "./comps/key.ts";
 import type { ResaleCosts } from "./comps/maxPay.ts";
 
 /**
@@ -36,11 +36,22 @@ export const TAG_LABEL: Record<JapanTag, string> = {
   faked: "Often faked, so verify it first",
 };
 
+/** A watch in several Japan auctions that still needs a sold price. */
+export interface JapanWanted {
+  key: string;
+  label: string;
+  lots: number;
+  /** When the first of them ends, Unix ms. */
+  endsAt: number;
+}
+
 export interface JapanList {
   checkedAt: number;
   /** Yen per US dollar when checked. */
   rate: number;
   lots: JapanLot[];
+  /** Missing on lists saved before January 2027. */
+  wanted?: JapanWanted[];
 }
 
 /** The fields read from a Yahoo search result. */
@@ -95,7 +106,7 @@ const MODELS: [string, RegExp][] = [
 ];
 
 /** Straps, links, boxes, dials and the like, and "TUDOR CUSTOM" fakes: never a watch to buy. */
-const NOT_A_WATCH = /のみ|空箱|コマ(?!ンド)|駒|カスタム|\bcustom\b|\bmod\b|バックル|尾錠|カタログ|専用|社外文字盤|懐中|置時計|他用|純正(?:ラバー|革|レザー|ステンレス|チタン|ウレタン|シリコン|ナイロン|替)?(?:ベルト|ブレス|バンド|ストラップ)(?!付|[がはもで])|[a-z0-9]用|内箱|クッション|まとめ|大量|点セット|本セット|ラグ幅|風防(?!傷|キズ)|パーツ(?!取り)|部品(?!取り)|チュードルタイプ|オマージュ/i;
+const NOT_A_WATCH = /のみ|空箱|コマ(?!ンド)|駒|カスタム|\bcustom\b|\bmod\b|バックル|尾錠|カタログ|専用|社外文字盤|懐中|置時計|掛け?時計|他用|純正(?:ラバー|革|レザー|ステンレス|チタン|ウレタン|シリコン|ナイロン|替)?(?:ベルト|ブレス|バンド|ストラップ)(?!付|[がはもで])|[a-z0-9]用|内箱|クッション|まとめ|大量|点セット|本セット|ラグ幅|風防(?!傷|キズ)|パーツ(?!取り)|部品(?!取り)|チュードルタイプ|オマージュ/i;
 /** A warranty card or booklet sold by itself: nothing in the title says there is a watch. */
 const PAPERS_ONLY = (t: string) => /ギャラ|保証書|保証カード/.test(t) && !/時計|付|稼働|動作|自動巻|手巻|クォーツ|クオーツ|文字盤/.test(t);
 /** Parts sellers list every watch the part fits. */
@@ -115,8 +126,8 @@ const OFTEN_FAKED = /^ref:(?:79090|79190|76100|75090|73090|9411|94110|94010|7928
 /** Seiko case numbers (9F62-0AB0) cover several dials and limited editions that sell for different prices. */
 const CASE_NUMBER = /^ref:\d[a-z0-9]\d{2}-\d[a-z0-9]{3}$/;
 
-/** Turns one search result into a lot, or null when it isn't a watch you have sold prices for. */
-export function toLot(raw: RawLot, comps: Record<string, SavedComp>, now = Date.now()): JapanLot | null {
+/** The watch a search result is for, or null when it has ended or isn't a watch of a known brand. */
+function readLot(raw: RawLot, now: number): { id: string; yen: number; endsAt: number; title: string; brand: string } | null {
   const yen = Number(raw.price);
   const endsAt = Date.parse(raw.endTime ?? "");
   if (!raw.auctionId || !raw.title || !(yen > 0) || !(endsAt > now)) return null;
@@ -126,7 +137,14 @@ export function toLot(raw: RawLot, comps: Record<string, SavedComp>, now = Date.
     .replace(/\s+/g, " ");
   if (NOT_A_WATCH.test(title) || PAPERS_ONLY(title) || caseNumbers(title) >= 3) return null;
   const brand = BRANDS.find(([, re]) => re.test(title))?.[0];
-  if (!brand) return null;
+  return brand ? { id: raw.auctionId, yen, endsAt, title, brand } : null;
+}
+
+/** Turns one search result into a lot, or null when it isn't a watch you have sold prices for. */
+export function toLot(raw: RawLot, comps: Record<string, SavedComp>, now = Date.now()): JapanLot | null {
+  const lot = readLot(raw, now);
+  if (!lot) return null;
+  const { id, yen, endsAt, title, brand } = lot;
   const info = { brand, model: "", title };
   const comp = findComp(info, comps);
   // Only a reference in the title counts: "Tudor Ranger" alone could be a 1960s one.
@@ -144,7 +162,7 @@ export function toLot(raw: RawLot, comps: Record<string, SavedComp>, now = Date.
   if (CASE_NUMBER.test(comp.key)) tags.push("version");
   if (OFTEN_FAKED.test(comp.key)) tags.push("faked");
   return {
-    id: raw.auctionId,
+    id,
     key: comp.key,
     label: model && comp.label.startsWith(`${brand} `) ? `${brand} ${model}${comp.label.slice(brand.length)}` : comp.label,
     yen,
@@ -155,6 +173,39 @@ export function toLot(raw: RawLot, comps: Record<string, SavedComp>, now = Date.
     ...(Number.isFinite(pct) && { sellerPct: pct }),
     tags,
   };
+}
+
+/** Omega case tools (TOOL107), half an Omega number (2511) and dates (2020.04). */
+const NOT_A_REF = /^tool|^(?:19|20)\d\d\.\d\d$|^2\d{3}$/;
+/** About $3,000 delivered: dearer ones aren't worth a lookup. */
+const WANTED_MAX_YEN = 420_000;
+/** About $430: when none of a watch's auctions has reached this, it is too cheap to make money importing. */
+const WANTED_MIN_YEN = 70_000;
+const WANTED_MAX = 40;
+
+/**
+ * Watches in several auctions at once that have no sold price, or too few sales, so they can't be judged yet.
+ * A number in one title only is mostly the shop's own stock number.
+ */
+export function wantedFrom(raws: RawLot[], comps: Record<string, SavedComp>, now = Date.now()): JapanWanted[] {
+  const found = new Map<string, JapanWanted>();
+  const top = new Map<string, number>();
+  for (const raw of raws) {
+    const lot = readLot(raw, now);
+    if (!lot || lot.yen > WANTED_MAX_YEN || BROKEN.test(lot.title) || TAGS.some(([t, re]) => t === "ladies" && re.test(lot.title))) continue;
+    const text = `${lot.brand} ${lot.title}`;
+    const comp = findComp({ brand: lot.brand, model: "", title: lot.title }, comps);
+    const ref = refFromText(text);
+    const key = comp?.key ?? `ref:${ref}`;
+    if ((!comp && !ref) || !/^ref:[a-z0-9.-]{3,40}$/.test(key) || NOT_A_REF.test(ref ?? "") || OFTEN_FAKED.test(key) || (comp && cautious(comp, now))) continue;
+    top.set(key, Math.max(top.get(key) ?? 0, lot.yen));
+    const w = found.get(key);
+    if (w) {
+      w.lots++;
+      w.endsAt = Math.min(w.endsAt, lot.endsAt);
+    } else found.set(key, { key, label: comp?.label ?? `${lot.brand} ${key.slice(4).toUpperCase()}`, lots: 1, endsAt: lot.endsAt });
+  }
+  return [...found.values()].filter((w) => w.lots > 1 && top.get(w.key)! >= WANTED_MIN_YEN).sort((a, b) => b.lots - a.lots).slice(0, WANTED_MAX);
 }
 
 const DAY = 86_400_000;

@@ -1,11 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Deal } from "@/lib/types";
 import type { Candidate, SavedComp, Venue } from "@/lib/comps/types";
 import { brandIn, researchUrl } from "@/lib/comps/key";
 import { isForSalePaste, onlyNewWatches, parseManyWatches, type WatchGroup } from "@/lib/comps/parse";
 import { summarize } from "@/lib/comps/stats";
 import { fmtMoney } from "@/components/dealUtils";
-import { hasSoldPrice, nextSearches, refreshSearches, type NextSearch } from "@/lib/comps/next";
+import { hasSoldPrice, lookups, RETRY_DAYS, type NextLot, type NextSearch } from "@/lib/comps/next";
+import type { JapanList } from "@/lib/japan";
 import CheckNext from "@/components/CheckNext";
 import CopyBack from "@/components/CopyBack";
 import { btn, field, LinkOut } from "@/components/ui";
@@ -20,9 +21,9 @@ const HOW_TO: Record<Venue, string> = {
   other: "One sold watch per line, like Tudor 91450 $1,400.",
 };
 
-/** Watches just looked up, so ones with few or no sales aren't suggested again for two weeks. */
+/** When each watch was last looked up, so ones with few or no sales aren't suggested again right away. */
 const LOOKED_UP = "wdf:looked-up";
-const LOOKED_UP_MS = 14 * 86_400_000;
+const LOOKED_UP_MS = RETRY_DAYS * 86_400_000;
 function lookedUp(): Record<string, number> {
   try {
     const all = JSON.parse(localStorage.getItem(LOOKED_UP) ?? "{}") as Record<string, number>;
@@ -50,9 +51,20 @@ export default function ManyPrices({ guided, venue, deals, comps, onSave }: { gu
   const [skipped, setSkipped] = useState(lookedUp);
   /** The suggested search that was opened, so its watches can be ticked off. */
   const [opened, setOpened] = useState<NextSearch | null>(null);
-  const missing = useMemo(() => nextSearches(deals, comps, new Set(Object.keys(skipped))), [deals, comps, skipped]);
-  // Watches in the first list aren't repeated in the second.
-  const refresh = useMemo(() => refreshSearches(deals, comps, new Set([...Object.keys(skipped), ...missing.flatMap((s) => s.watches.map((w) => w.key))])), [deals, comps, skipped, missing]);
+  /** Watches in Japan auctions count too. The list is an extra: without it the deals still show. */
+  const [lots, setLots] = useState<NextLot[]>([]);
+  useEffect(() => {
+    if (!guided) return;
+    let active = true;
+    fetch("/api/japan")
+      .then((r) => r.json())
+      .then((j: { list?: JapanList | null }) => active && setLots([...(j.list?.lots ?? []), ...(j.list?.wanted ?? [])]))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [guided]);
+  const watches = useMemo(() => (guided ? lookups(deals, lots, comps, skipped) : []), [guided, deals, lots, comps, skipped]);
   const openSearch = (s: NextSearch) => {
     setOpened(s);
     page.start(s.watches.length === 1 ? s.watches[0].label : `${s.watches.length} watches`);
@@ -132,14 +144,7 @@ export default function ManyPrices({ guided, venue, deals, comps, onSave }: { gu
       {guided && (
         <>
           <CopyBack page={page} className="mb-6" />
-          {missing.length + refresh.length > 0 ? (
-            <div>
-              <CheckNext id="search-missing" title="No sold price yet" note="On your deal list under $2,000. Save these and their profit shows up." searches={missing} opened={opened?.query ?? ""} onOpen={openSearch} onSkip={done} />
-              <CheckNext id="search-refresh" title="Prices to check again" note="On your deal list, but the saved price is thin, old, or missing cheap sales." searches={refresh} opened={opened?.query ?? ""} onOpen={openSearch} onSkip={done} />
-            </div>
-          ) : (
-            <p className="text-[14px] text-muted">{deals.length ? "Nothing to search right now. Every watch on your deal list has a good sold price, or you looked it up in the last two weeks." : "Loading your deals…"}</p>
-          )}
+          {watches.length ? <CheckNext watches={watches} opened={opened?.query ?? ""} onOpen={openSearch} onSkip={done} /> : <p className="text-[14px] text-muted">Loading your deals…</p>}
         </>
       )}
       {!guided && venue === "ebay" && (

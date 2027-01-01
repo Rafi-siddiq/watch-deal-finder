@@ -1,5 +1,5 @@
 // Checks how Yahoo Japan auctions are matched and priced. Run: npm run test:japan
-import { buyeeUrl, cautious, landed, maxBid, toLot, yahooUrl, type RawLot } from "../lib/japan.ts";
+import { buyeeUrl, cautious, landed, maxBid, toLot, wantedFrom, yahooUrl, type RawLot } from "../lib/japan.ts";
 import { DEFAULT_COSTS, profitAt } from "../lib/comps/maxPay.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
 
@@ -60,6 +60,18 @@ eq("buy now far too cheap is a part", lot("オメガ 3513.50 自動巻き", { pr
 eq("auction at ¥1 stays", lot("オメガ 3513.50 自動巻き", { price: 1 })?.yen, 1);
 eq("fixed price", lot("オメガ 3513.50 自動巻き", { price: 180_000, buyNowPrice: 180_000 })?.fixed, true);
 eq("auction with a buy now price", lot("オメガ 3513.50 自動巻き", { buyNowPrice: 180_000 })?.buyNowYen, 180_000);
+
+const raw = (auctionId: string, title: string, endTime = "2027-01-04T23:01:00+09:00", price = 50_000): RawLot => ({ auctionId, title, price, endTime });
+eq("watches in several auctions with no price", wantedFrom([
+  raw("a", "ブライトリング BREITLING クロノマット A13356 自動巻き", undefined, 90_000), raw("b", "【美品】ブライトリング A13356 メンズ 腕時計", "2027-01-02T23:01:00+09:00"),
+  raw("c", "オメガ 3511.80 腕時計"), raw("d", "オメガ 3511.80 腕時計"), // has a good price
+  raw("e", "TAG Heuer CV2013 腕時計", undefined, 90_000), raw("f", "TAG Heuer CV2013 腕時計"), // only 2 sales
+  raw("g", "オメガ 2531.80 腕時計"), // one auction only
+  raw("h", "オメガ 3570.50 腕時計", undefined, 900_000), raw("i", "オメガ 3570.50 腕時計", undefined, 900_000), // too dear
+  raw("j", "ジャンク オメガ 2254.50 腕時計"), raw("k", "ジャンク オメガ 2254.50 腕時計"), // broken
+  raw("l", "ハミルトン H244121 腕時計"), raw("m", "ハミルトン H244121 腕時計"), // too cheap to import
+  raw("n", "ユンハンス 掛時計 6047.00", undefined, 90_000), raw("o", "ユンハンス 掛時計 6047.00", undefined, 90_000), // wall clock
+], comps, NOW).map((w) => [w.key, w.label, w.lots, new Date(w.endsAt).toISOString().slice(0, 10)]), [["ref:a13356", "Breitling A13356", 2, "2027-01-02"], ["ref:cv2013", "TAG Heuer CV2013", 2, "2027-01-04"]]);
 
 eq("recent sales are used when there are 5", cautious(comps["ref:3511.80"], NOW), { price: 1678, typical: 2050, n: 5, recent: true });
 eq("else every sale", cautious(comps["ref:2511.81"], NOW), { price: 985, typical: 1078, n: 4, recent: false });

@@ -50,7 +50,9 @@ export function mergeSales(prev: SavedComp | undefined, key: string, label: stri
 export function addSales(prev: SavedComp | undefined, key: string, label: string, venue: Venue, sales: VenueSales["sales"], now = Date.now()): SavedComp | null {
   const yearAgo = new Date(now - 365 * 86_400_000).toISOString().slice(0, 10);
   const all = new Map<string, VenueSales["sales"][number]>();
-  for (const s of [...(prev?.venues[venue]?.sales ?? []), ...sales]) {
+  // Sales saved without dates are the same ones a fresh dated page shows, so they aren't counted on top of it.
+  const dated = venue !== "mine" && sales.filter((s) => s.soldDate).length >= MIN_SALES;
+  for (const s of [...(prev?.venues[venue]?.sales ?? []).filter((s) => s.soldDate || !dated), ...sales]) {
     if (s.soldDate && s.soldDate < yearAgo && venue !== "mine") continue;
     const id = `${s.price}|${s.soldDate ?? ""}`;
     const same = all.get(id);

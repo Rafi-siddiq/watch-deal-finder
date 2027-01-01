@@ -7,7 +7,7 @@ import { DEFAULT_COSTS, maxPay, profitAt } from "../lib/comps/maxPay.ts";
 import { findComp, keyFromQuery, matchedByName, lookbackDays, queryForDeal, refFromText, refTokens, researchUrl } from "../lib/comps/key.ts";
 import { isChrono24Page, readChrono24 } from "../lib/comps/chrono24.ts";
 import { isProvenFlip, levelOf, resaleFor, tabForUnpriced } from "../lib/comps/resale.ts";
-import { nextSearches, refreshSearches } from "../lib/comps/next.ts";
+import { lookups, pack } from "../lib/comps/next.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
 
 let ran = 0;
@@ -231,21 +231,40 @@ eq("one listing that sold twice, or three times, proves no profit", [proof({ pri
 eq("four sales from two listings prove nothing either", proof({ price: 3523, qty: 2 }, { price: 3450, qty: 2 }), null);
 
 const nd = (title: string, price: number, estimatedNetProfit: number) => ({ brand: title.split(" ")[0], model: "", title, price, estimatedNetProfit });
-const next = nextSearches([
+const old = (key: string, label: string, prices: number[], at: number, soldDate?: string) => addSales(undefined, key, label, "ebay", prices.map((price) => ({ price, soldDate })), at)!;
+const NOW = Date.parse("2027-01-01T18:00:00Z");
+const DAYS = 86_400_000;
+const usual = [1400, 1410, 1420, 1430, 1440];
+const due = (...a: Parameters<typeof lookups>) => lookups(...a).filter((w) => w.state !== "ok");
+const next = pack(due([
   nd("Oris Big Crown 7551", 900, 50), nd("Oris Pointer Date 7461", 800, 40), nd("Orient Star RK-AV0B03B", 600, 300), nd("Orient Star RK AV0B03B Skeleton", 700, 200),
   nd("Omega Seamaster 2511.31.00", 1600, 100), nd("Tudor 91450", 1300, 90), nd("Rolex 16610", 8000, 900), nd("Seiko blue dial", 100, 500), nd("Rado 633.3649", 500, 10),
-], { "ref:91450": addSales(undefined, "ref:91450", "Tudor 91450", "ebay", [{ price: 1400 }, { price: 1450 }, { price: 1500 }])! }, new Set(["ref:633.3649"]));
-eq("lookups: saved, dear, unnamed and skipped watches left out, numbers kept with their brand", next.map((s) => [s.query, s.deals]), [["(RK-AV0B03B OR 2511.31.00)", 3], ["Oris (7551 OR 7461)", 2]]);
-eq("one saved sale still needs a lookup", nextSearches([nd("Tudor 91450", 1300, 90)], { "ref:91450": addSales(undefined, "ref:91450", "Tudor 91450", "ebay", [{ price: 1400 }])! }).map((s) => s.query), ["Tudor 91450"]);
-const old = (key: string, label: string, prices: number[], at: number) => addSales(undefined, key, label, "ebay", prices.map((price) => ({ price })), at)!;
-const NOW = 1_800_000_000_000;
-const usual = [1400, 1410, 1420, 1430, 1440];
-eq("prices to check again: thin, old or missing cheap sales, and only on a deal", refreshSearches([nd("Tudor 91450", 1300, 0), nd("Seiko SPB143", 800, 0), nd("Omega 2561.80", 1500, 0), nd("Tudor 79950", 1900, 0)], {
-  "ref:91450": old("ref:91450", "Tudor 91450", [1400, 1500], NOW), "ref:spb143": old("ref:spb143", "Seiko SPB143", [410, 420, 430, 440, 450], NOW),
-  "ref:2561.80": old("ref:2561.80", "Omega 2561.80", usual, NOW - 70 * 86_400_000), "ref:79950": old("ref:79950", "Tudor 79950", usual, NOW), "ref:91550": old("ref:91550", "Tudor 91550", [900], NOW),
-}, new Set(), NOW).flatMap((s) => s.watches.map((w) => [w.label, w.why])).sort(), [["Omega 2561.80", "70 days old"], ["Seiko SPB143", "sales under $400 missing"], ["Tudor 91450", "only 2 sales"]]);
-eq("lookups: a movement or a price isn't a watch", nextSearches([nd("Pagani chronograph ST1903", 300, 0), nd("Diver $600.00 SW200", 600, 0)], {}), []);
-eq("lookups stay short enough to search", nextSearches(Array.from({ length: 30 }, (_, i) => nd(`Omega 2511.${10 + i}`, 900, i)), {}).every((s) => s.watches.length <= 7 && s.query.length <= 95), true);
+], [], { "ref:91450": old("ref:91450", "Tudor 91450", usual, NOW, "2026-12-20") }, { "ref:633.3649": NOW - DAYS }, NOW));
+eq("lookups: saved, dear, unnamed and tried watches left out, numbers kept with their brand", next.map((s) => s.query), ["(RK-AV0B03B OR 2511.31.00)", "Oris (7551 OR 7461)"]);
+eq("lookups: two deals on one watch", next[0].watches.map((w) => [w.deals, w.from, w.best]), [[2, 600, 300], [1, 1600, 100]]);
+eq("one saved sale still needs a lookup", pack(due([nd("Tudor 91450", 1300, 90)], [], { "ref:91450": old("ref:91450", "Tudor 91450", [1400], NOW, "2026-12-20") }, {}, NOW)).map((s) => [s.query, s.days]), [["Tudor 91450", 365]]);
+const plan = lookups([nd("Tudor 91450", 1300, 0), nd("Seiko SPB143", 800, 0), nd("Omega 2561.80", 1500, 0), nd("Tudor 79950", 1900, 0), nd("Omega 2551.80", 1500, 0), nd("Omega 2531.80", 1500, 0), nd("Omega 2221.80", 1500, 0)], [], {
+  "ref:91450": old("ref:91450", "Tudor 91450", [1400, 1500], NOW, "2026-12-20"), "ref:spb143": old("ref:spb143", "Seiko SPB143", [410, 420, 430, 440, 450], NOW, "2026-12-20"),
+  "ref:2561.80": old("ref:2561.80", "Omega 2561.80", usual, NOW - 70 * DAYS, "2026-10-20"), "ref:79950": old("ref:79950", "Tudor 79950", usual, NOW - 10 * DAYS, "2026-12-20"),
+  "ref:2551.80": old("ref:2551.80", "Omega 2551.80", usual, NOW), "ref:2531.80": old("ref:2531.80", "Omega 2531.80", usual, NOW, "2026-09-01"),
+  "ref:2221.80": old("ref:2221.80", "Omega 2221.80", usual, NOW - 40 * DAYS, "2026-11-20"), "ref:91550": old("ref:91550", "Tudor 91550", [900], NOW),
+}, {}, NOW);
+eq("what each saved price needs, and how far back to look", plan.map((w) => [w.label, w.state, w.why, w.days]).sort(), [
+  ["Omega 2221.80", "update", "Checked 40 days ago", 90], ["Omega 2531.80", "update", "No saved sale in the last 122 days", 180], ["Omega 2551.80", "update", "The saved sales have no dates", 365],
+  ["Omega 2561.80", "update", "Checked 70 days ago", 90], ["Seiko SPB143", "more", "Sales under $400 are missing", 365], ["Tudor 79950", "ok", "5 sales saved", 90], ["Tudor 91450", "more", "Only 2 sales saved", 365],
+]);
+const later = (w: ReturnType<typeof lookups>[number]) => Math.round((w.dueAt - NOW) / DAYS);
+eq("a good price is due 30 days after the last check", plan.filter((w) => w.state === "ok").map(later), [20]);
+eq("looked up with no sales: back two weeks after", lookups([nd("Rado 633.3649", 500, 10)], [], {}, { "ref:633.3649": NOW - 4 * DAYS }, NOW).map((w) => [w.state, w.why, later(w)]), [["ok", "No sales found", 10]]);
+eq("looked up longer ago: due again", due([nd("Rado 633.3649", 500, 10)], [], {}, { "ref:633.3649": NOW - 15 * DAYS }, NOW).length, 1);
+eq("deals and Japan auctions take turns, and both count for one watch", due([nd("Omega 2511.31.00", 1600, 100), nd("Tudor 79160", 1900, 400)], [
+  { key: "ref:a13356", label: "Breitling A13356", endsAt: NOW + 9 * 3_600_000, lots: 4 }, { key: "ref:2511.31", label: "Omega Seamaster 2511.31", endsAt: NOW + 5 * DAYS }, { key: "ref:79180", label: "Tudor 79180", endsAt: NOW - 1 },
+], {}, {}, NOW).map((w) => [w.label, w.deals, w.lots]), [["Tudor 79160", 1, 0], ["Breitling A13356", 0, 4], ["Omega 2511.31", 1, 1]]);
+eq("lookups: a movement or a price isn't a watch", lookups([nd("Pagani chronograph ST1903", 300, 0), nd("Diver $600.00 SW200", 600, 0)], [], {}), []);
+eq("lookups stay short enough to search", pack(lookups(Array.from({ length: 30 }, (_, i) => nd(`Omega 2511.${10 + i}`, 900, i)), [], {})).every((s) => s.watches.length <= 7 && s.query.length <= 95), true);
+const undated = old("ref:2551.80", "Omega 2551.80", [1500, 1600], NOW);
+eq("a dated page replaces sales saved without dates", addSales(undated, "ref:2551.80", "Omega 2551.80", "ebay", usual.map((price) => ({ price, soldDate: "2026-12-20" })), NOW)!.n, 5);
+eq("a few dated sales join them", addSales(undated, "ref:2551.80", "Omega 2551.80", "ebay", [{ price: 1700, soldDate: "2026-12-20" }], NOW)!.n, 3);
 
 // A copied Chrono24 results page: price, shipping and country on their own lines, ads for other watches at the end.
 const listing = (title: string, price: string, ship: string, country: string) => `${title}\n\nGo to slide 1\nPopular\n\nOmega Seamaster Aqua Terra\n\n${title}\n\n$${price}\n\n${ship}\n\n\n${country}\n\nCertified optional\n`;

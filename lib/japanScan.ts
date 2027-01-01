@@ -2,7 +2,7 @@ import { Redis } from "@upstash/redis";
 import { compsLoadAll } from "./redis";
 import { condense, upgradeComp } from "./comps/stats";
 import type { SavedComp } from "./comps/types";
-import { cautious, landed, toLot, type JapanList, type JapanLot, type RawLot } from "./japan";
+import { cautious, landed, toLot, wantedFrom, type JapanList, type JapanLot, type RawLot } from "./japan";
 
 /**
  * Reads Yahoo Japan's public search pages for watches you have sold prices for. Its robots.txt
@@ -64,6 +64,7 @@ async function yenPerDollar(): Promise<number> {
 /** Runs the searches and matches what they show. No Redis here, so it can be tried out safely. */
 export async function findLots(comps: Record<string, SavedComp>, searches = SEARCHES, pauseMs = PAUSE_MS) {
   const lots = new Map<string, JapanLot>();
+  const all = new Map<string, RawLot>();
   let pages = 0;
   let seen = 0;
   let failedInARow = 0;
@@ -77,6 +78,7 @@ export async function findLots(comps: Record<string, SavedComp>, searches = SEAR
       failedInARow = 0;
       seen += raws.length;
       for (const raw of raws) {
+        if (raw.auctionId) all.set(raw.auctionId, raw);
         const lot = toLot(raw, comps);
         if (lot) lots.set(lot.id, lot);
       }
@@ -85,7 +87,7 @@ export async function findLots(comps: Record<string, SavedComp>, searches = SEAR
     }
     await sleep(pauseMs);
   }
-  return { lots: [...lots.values()].sort((a, b) => a.endsAt - b.endsAt), pages, searches: searches.length, seen };
+  return { lots: [...lots.values()].sort((a, b) => a.endsAt - b.endsAt), wanted: wantedFrom([...all.values()], comps), pages, searches: searches.length, seen };
 }
 
 /** One check: replaces the saved list, unless most searches failed (then the old list stays). */
@@ -96,7 +98,7 @@ export async function checkJapan(): Promise<{ saved: boolean; lots: number; page
   const saved = found.pages >= found.searches / 2;
   // Lots that already cost more delivered than the watch sells for can't make money at any setting.
   const lots = found.lots.filter((l) => landed(l.yen, rate) < (cautious(comps[l.key])?.typical ?? 0));
-  if (saved) await Redis.fromEnv().set(KEY, { checkedAt: Date.now(), rate, lots } satisfies JapanList);
+  if (saved) await Redis.fromEnv().set(KEY, { checkedAt: Date.now(), rate, lots, wanted: found.wanted } satisfies JapanList);
   return { saved, lots: lots.length, pages: found.pages, searches: found.searches, seen: found.seen };
 }
 
