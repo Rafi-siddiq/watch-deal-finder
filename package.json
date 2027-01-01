@@ -10,6 +10,7 @@
     "test:matcher": "node scripts/matcher-regression.ts",
     "test:comps": "node scripts/comps-test.ts",
     "test:model": "npx -y tsx@4.19.2 scripts/same-model-test.ts",
+    "test:japan": "npx -y tsx@4.19.2 scripts/japan-test.ts",
     "test:alert": "npx -y tsx@4.19.2 scripts/alert-test.ts"
   },
   "dependencies": {

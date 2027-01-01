@@ -6,6 +6,7 @@ import type { CurrentDrop, DropEvent } from "@/lib/drops";
 import DealCard from "@/components/DealCard";
 import DealPanel from "@/components/DealPanel";
 import DropsPanel from "@/components/DropsPanel";
+import JapanPanel from "@/components/JapanPanel";
 import PhoneAlerts from "@/components/PhoneAlerts";
 import type { SavedComp } from "@/lib/comps/types";
 import { readChrono24, type Chrono24Check } from "@/lib/comps/chrono24";
@@ -20,10 +21,11 @@ import { useCopiedPage } from "@/components/useCopiedPage";
 import { fmtMoney, fmtWhen, maybeSold } from "@/components/dealUtils";
 import { btn, field, pill } from "@/components/ui";
 
-/** The three pages of the site. */
-type View = "deals" | "sold" | "drops";
+/** The pages of the site. */
+type View = "deals" | "japan" | "sold" | "drops";
 const VIEWS: { key: View; label: string }[] = [
   { key: "deals", label: "Deals" },
+  { key: "japan", label: "Japan" },
   { key: "sold", label: "Sold prices" },
   { key: "drops", label: "Drops" },
 ];
@@ -113,7 +115,7 @@ export default function Dashboard() {
   const [scanNote, setScanNote] = useState("");
   // The page and the open deal live in the address, so Back works and a refresh keeps your place.
   const router = useRouter();
-  const view: View = router.query.p === "sold" || router.query.p === "drops" ? router.query.p : "deals";
+  const view: View = router.query.p === "japan" || router.query.p === "sold" || router.query.p === "drops" ? router.query.p : "deals";
   const openKey = typeof router.query.deal === "string" ? router.query.deal : "";
   const openDeal = openKey ? deals.find((d) => `${d.source}:${d.id}` === openKey) ?? null : null;
   /** Set when a deal was opened from the grid, so closing it can go back instead of adding a step. */
@@ -487,6 +489,8 @@ export default function Dashboard() {
             </>
           )}
 
+          {view === "japan" && <JapanPanel comps={comps} costs={costs} />}
+
           {view === "drops" && <DropsPanel drops={drops} current={dropsMeta.current ?? []} checkedAt={dropsMeta.checkedAt} brands={dropsMeta.brands} />}
 
           {view === "deals" && (
@@ -626,7 +630,7 @@ export default function Dashboard() {
           )}
         </main>
 
-        <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-border bg-chrome pb-[env(safe-area-inset-bottom)] sm:hidden">
+        <nav aria-label="Pages" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-border bg-chrome pb-[env(safe-area-inset-bottom)] sm:hidden">
           {VIEWS.map((v) => (
             <button
               key={v.key}
@@ -647,6 +651,7 @@ export default function Dashboard() {
 function ViewIcon({ view }: { view: View }) {
   const paths: Record<View, React.ReactNode> = {
     deals: <path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" />,
+    japan: <path d="M3 6c6 2 12 2 18 0M5 11h14M7.5 7v14M16.5 7v14" />,
     sold: <path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8zM7.5 7.5h.01" />,
     drops: <path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 003.4 0" />,
   };

@@ -16,6 +16,9 @@
   about 500 Upstash commands a month. Sellers in `FOLLOWED` (`scripts/ebay-alerts.ts`, scrambled ids only) alert on every post. Keep it that way: never read or write Redis per listing or per look.
   Reddit price drops (`lib/pricedrop.ts`) compare each post with the seller's earlier ones, kept in a GitHub Actions cache file with a
   scrambled seller id, never the username. WatchRecon's search only fills in at first: it often no longer lists a seller's earlier post.
+- Japan tab (`lib/japanScan.ts`, in the 2-hour scan): reads Yahoo Japan's plain search pages (`p=` only; its robots.txt bars sorting, paging and filters),
+  one at a time with a pause, and costs 2 Redis commands per check. Its terms bar copying content beyond normal use, so keep only facts
+  (model, price, bids, end time): no photos, listing text or seller names. Buyee's item pages block scripts, so only link to them.
 - Fix for the cause lives in paylisted branch `cut-isr-reads` (AI crawlers blocked in robots.ts, sitemap trimmed to
   the newest 300 jobs). Check whether it has merged before assuming usage is fixed.
 

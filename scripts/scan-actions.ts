@@ -6,12 +6,14 @@
 //  - eBay at most every 2h (Browse API allows 5,000 calls a day);
 //  - then asks the site to AI-review new deals (APP_URL + CRON_SECRET);
 //  - every 6h, checks Kurono Tokyo / Studio Underd0g for new drops (lib/drops.ts);
+//  - each cycle, Yahoo Japan auctions for watches with saved sold prices (lib/japanScan.ts);
 //  - each cycle, retail deals from Slickdeals / DealNews / Best Buy (lib/retail.ts).
 // Run: npx tsx scripts/scan-actions.ts   (needs UPSTASH_REDIS_REST_URL / _TOKEN; LOOP_MINUTES=0 = one cycle)
 import { Redis } from "@upstash/redis";
 import { runScan } from "../lib/scan";
 import { checkDrops } from "../lib/drops";
 import { checkRetail } from "../lib/retail";
+import { checkJapan } from "../lib/japanScan";
 
 const MIN = 60_000;
 const FULL_EVERY_MS = 1440 * MIN;
@@ -43,6 +45,8 @@ async function cycle(forceFull: boolean): Promise<boolean> {
     const drops = await checkDrops().catch((e) => (console.log("drops check failed:", (e as Error).message), []));
     console.log("drops:", drops.length ? JSON.stringify(drops) : "nothing new");
   }
+  const japan = await checkJapan().catch((e) => (console.log("japan check failed:", (e as Error).message), null));
+  if (japan) console.log("japan:", JSON.stringify(japan));
   const retail = await checkRetail().catch((e) => (console.log("retail check failed:", (e as Error).message), null));
   if (retail) console.log("retail:", JSON.stringify(retail));
   return s.reddit.ok || s.ebay.ok || Boolean(retail?.found);
