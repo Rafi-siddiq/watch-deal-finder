@@ -1,5 +1,5 @@
 // Checks how Yahoo Japan auctions are matched and priced. Run: npm run test:japan
-import { buyeeUrl, cautious, landed, maxBid, toLot, wantedFrom, yahooUrl, type RawLot } from "../lib/japan.ts";
+import { beforeTax, bidToEnter, buyeeUrl, cautious, landed, maxBid, toLot, wantedFrom, yahooUrl, type RawLot } from "../lib/japan.ts";
 import { DEFAULT_COSTS, profitAt } from "../lib/comps/maxPay.ts";
 import type { SavedComp } from "../lib/comps/types.ts";
 
@@ -27,6 +27,9 @@ const comps = Object.fromEntries([
   comp("ref:9f62-0ab0", "Grand Seiko 9F62-0AB0", old(1100, 1157, 1295, 1400)),
   comp("ref:sbdx017", "Seiko SBDX017", old(2000, 2100, 2200, 2300)),
   comp("ref:6139-6002", "Seiko 6139-6002", old(500, 555, 710, 800)),
+  comp("ref:sje085", "Seiko SJE085", old(1200, 1560, 1590, 1700)),
+  comp("ref:sbdc195", "Seiko SBDC195", old(700, 750, 800, 850)),
+  comp("ref:sbdc197", "Seiko SBDC197", old(900, 950, 1000, 1100)),
   comp("ref:cv2013", "TAG Heuer CV2013", old(1375, 1500)),
 ].map((c) => [c.key, c]));
 
@@ -60,6 +63,21 @@ eq("buy now far too cheap is a part", lot("オメガ 3513.50 自動巻き", { pr
 eq("auction at ¥1 stays", lot("オメガ 3513.50 自動巻き", { price: 1 })?.yen, 1);
 eq("fixed price", lot("オメガ 3513.50 自動巻き", { price: 180_000, buyNowPrice: 180_000 })?.fixed, true);
 eq("auction with a buy now price", lot("オメガ 3513.50 自動巻き", { buyNowPrice: 180_000 })?.buyNowYen, 180_000);
+
+// Seikos named only by case number or Japan-only name.
+const alpinist = lot("SEIKO セイコー 6L35-00E0 アルピニスト 自動巻き 限定");
+eq("case number only", [alpinist?.key, alpinist?.label, alpinist?.tags], ["ref:sje085", "Seiko Alpinist SJE085", ["version"]]);
+eq("case number without a dash", lot("セイコー アルピニスト 6L35 00E0 腕時計")?.key, "ref:sje085");
+eq("Japan-only name", [lot("セイコー アルピニスト SBEN001 6L35-00E0")?.key, lot("セイコー アルピニスト SBEN001")?.tags], ["ref:sje085", []]);
+eq("several models share the number: the cheapest counts", lot("セイコー プロスペックス 6R55-00G0 腕時計")?.key, "ref:sbdc195");
+eq("the model's own name wins", lot("セイコー SBDC197 6R55-00G0 腕時計")?.key, "ref:sbdc197");
+eq("another model with the same number", lot("セイコー SBDC999 6R55-00G0 腕時計"), null);
+eq("strap for that number", lot("セイコー 6L35-00E0用 純正ベルト"), null);
+eq("number of another brand", lot("オメガ 6L35-00E0 腕時計"), null);
+
+eq("shop that adds tax", [lot("オメガ 3513.50 自動巻き", { taxFlag: 1 })?.tax, lot("オメガ 3513.50 自動巻き", { taxFlag: 0 })?.tax], [true, undefined]);
+eq("bid to enter before tax", [bidToEnter(125_000, true), bidToEnter(125_000), beforeTax(78_101)], [113_000, 125_000, 71_001]);
+for (const limit of [10_000, 11_000, 99_000, 183_000]) eq(`with tax the bid stays within ${limit}`, bidToEnter(limit, true) * 1.1 <= limit + 0.001, true);
 
 const raw = (auctionId: string, title: string, endTime = "2027-01-04T23:01:00+09:00", price = 50_000): RawLot => ({ auctionId, title, price, endTime });
 eq("watches in several auctions with no price", wantedFrom([

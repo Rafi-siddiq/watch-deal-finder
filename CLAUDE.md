@@ -19,6 +19,8 @@
 - Japan tab (`lib/japanScan.ts`, in the 2-hour scan): reads Yahoo Japan's plain search pages (`p=` only; its robots.txt bars sorting, paging and filters),
   one at a time with a pause, and costs 2 Redis commands per check. Its terms bar copying content beyond normal use, so keep only facts
   (model, price, bids, end time): no photos, listing text or seller names. Buyee's item pages block scripts, so only link to them.
+  Prices in its search results include the 10% tax that some shops add (`taxFlag` 1), but bids are entered before it: see `bidToEnter` in `lib/japan.ts`.
+  Sellers often give only Seiko's case number (6L35-00E0); `SAME_WATCH` there links those to saved prices. Add one only after seeing a listing that names both.
 - "What to search" on the Sold prices page (`lookups` in `lib/comps/next.ts`) covers watches on a deal or in a Japan auction: no price, under 5 sales, or due again
   after 30 days. Popular Japan watches without a price come from `wanted` in the `japan:lots` list.
 - Fix for the cause lives in paylisted branch `cut-isr-reads` (AI crawlers blocked in robots.ts, sitemap trimmed to

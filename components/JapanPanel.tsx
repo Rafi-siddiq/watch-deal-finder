@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { SavedComp } from "@/lib/comps/types";
 import type { ResaleCosts } from "@/lib/comps/maxPay";
-import { buyeeUrl, cautious, DUTY_PCT, landed, maxBid, SHIP_AND_FEES, TAG_LABEL, yahooUrl, type JapanList, type JapanLot } from "@/lib/japan";
+import { beforeTax, bidToEnter, buyeeUrl, cautious, DUTY_PCT, landed, maxBid, SHIP_AND_FEES, TAG_LABEL, yahooUrl, type JapanList, type JapanLot } from "@/lib/japan";
 import { fmtMoney, fmtWhen } from "@/components/dealUtils";
 import { btn, LinkOut, pill } from "@/components/ui";
 
@@ -106,7 +106,7 @@ export default function JapanPanel({ comps, costs }: { comps: Record<string, Sav
       <p className="mt-4 text-[13px] text-muted">
         {filter === "broken"
           ? "These have a fault or weren't tested, so there's no max bid. The sold price is for a working one: take off the repair first."
-          : `Max bid leaves you ${fmtMoney(costs.profit)} at the low end of recent sales, after ${costs.feePct}% selling fees, ${DUTY_PCT}% estimated US duty, and ${fmtMoney(SHIP_AND_FEES)} for Buyee and shipping. Most bids come in the last few minutes.`}{" "}
+          : `Max bid leaves you ${fmtMoney(costs.profit)} at the low end of recent sales, after ${costs.feePct}% selling fees, ${DUTY_PCT}% estimated US duty, and ${fmtMoney(SHIP_AND_FEES)} for Buyee and shipping. Some shops add 10% tax to your bid. For those, it's the amount to enter before tax. Most bids come in the last few minutes.`}{" "}
         <span className="font-medium text-foreground">Only titles are read, so check the description and photos for faults before you bid.</span>
       </p>
 
@@ -137,6 +137,8 @@ function Lot({ row: { lot, sells, limit }, rate, now }: { row: Row; rate: number
   const broken = lot.tags.includes("broken");
   const buyee = buyeeUrl(lot.id);
   const soon = lot.endsAt - now < DAY;
+  const taxed = lot.tax && !lot.fixed;
+  const enter = bidToEnter(limit, taxed);
   const tags = lot.tags.filter((t) => t !== "broken").map((t) => TAG_LABEL[t]);
   if (lot.sellerPct !== undefined) tags.push(`Seller ${lot.sellerPct}% good`);
   return (
@@ -149,16 +151,16 @@ function Lot({ row: { lot, sells, limit }, rate, now }: { row: Row; rate: number
           </p>
         </div>
         <p className="shrink-0 text-right">
-          <span className="block text-[15px] font-semibold tabular-nums">{yen(lot.yen)}</span>
+          <span className="block text-[15px] font-semibold tabular-nums">{yen(taxed ? beforeTax(lot.yen) : lot.yen)}{taxed && <span className="font-normal text-muted"> + tax</span>}</span>
           <span className="block text-[13px] tabular-nums text-muted">{fmtMoney(landed(lot.yen, rate))} delivered</span>
         </p>
       </div>
       <p className="mt-2 text-[14px]">
-        {!broken && <><span className="font-semibold text-success">{lot.fixed ? "Pay up to" : "Max bid"} {yen(limit)}</span> <span className="text-muted">({fmtMoney(landed(limit, rate))} delivered).</span>{" "}</>}
+        {!broken && <><span className="font-semibold text-success">{lot.fixed ? "Pay up to" : "Max bid"} {yen(enter)}{taxed && " before tax"}</span> <span className="text-muted">({taxed && `${yen(Math.round(enter * 1.1))} with tax, `}{fmtMoney(landed(taxed ? Math.round(enter * 1.1) : limit, rate))} delivered).</span>{" "}</>}
         Sells for {fmtMoney(sells.price)}{sells.typical > sells.price && ` to ${fmtMoney(sells.typical)}`}, from {sells.n} {sells.recent ? "sales in the last 60 days" : "saved sales"}.
       </p>
       {(tags.length > 0 || lot.buyNowYen) && (
-        <p className="mt-1 text-[13px] text-muted">{[lot.buyNowYen && `Buy now ${yen(lot.buyNowYen)}`, ...tags].filter(Boolean).join(" · ")}</p>
+        <p className="mt-1 text-[13px] text-muted">{[lot.buyNowYen && `Buy now ${yen(lot.buyNowYen)}${taxed ? " with tax" : ""}`, ...tags].filter(Boolean).join(" · ")}</p>
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         {buyee && <LinkOut href={buyee} kind="secondary">{lot.fixed ? "Buy on Buyee" : "Bid on Buyee"}</LinkOut>}
